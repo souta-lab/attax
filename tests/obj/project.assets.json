@@ -13,11 +13,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "/home/hatch/workspace/attax-ppt/tests/AttaxPpt.Tests.csproj",
+      "projectUniqueName": "/home/hatch/workspace/attax-ppt-fix/tests/AttaxPpt.Tests.csproj",
       "projectName": "AttaxPpt.Tests",
-      "projectPath": "/home/hatch/workspace/attax-ppt/tests/AttaxPpt.Tests.csproj",
+      "projectPath": "/home/hatch/workspace/attax-ppt-fix/tests/AttaxPpt.Tests.csproj",
       "packagesPath": "/home/hatch/.nuget/packages/",
-      "outputPath": "/home/hatch/workspace/attax-ppt/tests/obj/",
+      "outputPath": "/home/hatch/workspace/attax-ppt-fix/tests/obj/",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "/home/hatch/.nuget/NuGet/NuGet.Config"

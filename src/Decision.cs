@@ -75,7 +75,7 @@ namespace AttaxPpt
     // kernel error (status 2): the bytes themselves cannot be trusted,
     // so no field of the block may reach the executor. RestartingBrain
     // treats this as recoverable (a fresh pfserve is spawned).
-    public sealed class ServeProtocolException : InvalidDataException
+    public sealed class ServeProtocolException : Exception
     {
         public ServeProtocolException(string message) : base(message) { }
     }

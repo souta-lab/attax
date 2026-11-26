@@ -419,13 +419,13 @@
     "/home/hatch/.nuget/packages/": {}
   },
   "project": {
-    "version": "1.0.0",
+    "version": "0.1.4",
     "restore": {
-      "projectUniqueName": "/home/hatch/workspace/attax-ppt/src/AttaxPpt.csproj",
+      "projectUniqueName": "/home/hatch/workspace/attax-ppt-fix/src/AttaxPpt.csproj",
       "projectName": "AttaxPpt",
-      "projectPath": "/home/hatch/workspace/attax-ppt/src/AttaxPpt.csproj",
+      "projectPath": "/home/hatch/workspace/attax-ppt-fix/src/AttaxPpt.csproj",
       "packagesPath": "/home/hatch/.nuget/packages/",
-      "outputPath": "/home/hatch/workspace/attax-ppt/src/obj/",
+      "outputPath": "/home/hatch/workspace/attax-ppt-fix/src/obj/",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "/home/hatch/.nuget/NuGet/NuGet.Config"

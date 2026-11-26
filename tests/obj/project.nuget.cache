@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "CGA9EpPEreg=",
+  "dgSpecHash": "cAqL3M6JcBg=",
   "success": true,
-  "projectFilePath": "/home/hatch/workspace/attax-ppt/tests/AttaxPpt.Tests.csproj",
+  "projectFilePath": "/home/hatch/workspace/attax-ppt-fix/tests/AttaxPpt.Tests.csproj",
   "expectedPackageFiles": [],
   "logs": []
 }

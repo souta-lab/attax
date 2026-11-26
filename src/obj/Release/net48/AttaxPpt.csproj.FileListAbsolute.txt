@@ -10,3 +10,15 @@
 /home/hatch/workspace/attax-ppt/src/obj/Release/net48/AttaxPpt.csproj.Up2Date
 /home/hatch/workspace/attax-ppt/src/obj/Release/net48/AttaxPpt.exe
 /home/hatch/workspace/attax-ppt/src/obj/Release/net48/AttaxPpt.pdb
+/home/hatch/workspace/attax-ppt-fix/src/bin/Release/net48/AttaxPpt.exe.config
+/home/hatch/workspace/attax-ppt-fix/src/bin/Release/net48/AttaxPpt.exe
+/home/hatch/workspace/attax-ppt-fix/src/bin/Release/net48/AttaxPpt.pdb
+/home/hatch/workspace/attax-ppt-fix/src/bin/Release/net48/ScpDriverInterface.dll
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.csproj.AssemblyReference.cache
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.GeneratedMSBuildEditorConfig.editorconfig
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.AssemblyInfoInputs.cache
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.AssemblyInfo.cs
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.csproj.CoreCompileInputs.cache
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.csproj.Up2Date
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.exe
+/home/hatch/workspace/attax-ppt-fix/src/obj/Release/net48/AttaxPpt.pdb

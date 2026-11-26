@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AttaxPpt.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c6389bcc4f8c31adb9162e72da12347bb6e45881")]
 [assembly: System.Reflection.AssemblyProductAttribute("AttaxPpt.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AttaxPpt.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
