@@ -176,3 +176,16 @@ stale plugs.
   match" before the first match, "match over — press A to
   rematch" after one. Covered by the offline tests; the
   live-machine check is still outstanding.
+- v0.1.5 (silent-hang hardening): on a real machine v0.1.4 once
+  stopped mid-match with no stop reason in the log at all. Two
+  waits could block forever without logging: the executor's
+  frame gate, when the game's frame counter keeps changing
+  without ever increasing (its 3-second stall escape only fires
+  when the counter is perfectly still), and the engine reply
+  read, which had no timeout. The gate now has an absolute
+  10-second ceiling: on expiry it logs "[exec] gate deadline
+  exceeded" and proceeds. The engine reply read now times out
+  after 15 seconds; the engine is restarted once, and if the
+  fresh engine also stays silent the session ends with that
+  timeout as its recorded stop reason. Covered by the offline
+  tests; the live-machine check is still outstanding.

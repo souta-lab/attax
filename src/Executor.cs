@@ -50,6 +50,16 @@ namespace AttaxPpt
         // session log). May be null.
         public TextWriter Log;
 
+        // Absolute ceiling for one Gate() call (ms). The 3 s stall
+        // escape below only fires when the frame counter is perfectly
+        // still; a counter that keeps CHANGING without ever increasing
+        // (a degraded pointer read, e.g. a decaying timer value) restarts
+        // the stall timer on every read and never feeds the accumulator,
+        // so without this ceiling Gate() blocked forever and silently
+        // (anya's v0.1.4 live log ends exactly there). Tests may lower
+        // it; production keeps the default.
+        public int GateDeadlineMs = 10000;
+
         public Executor(PptProfile profile, IMemoryReader mem, int player, IPad pad, int speed, int confirmTimeoutMs)
         {
             _profile = profile;
@@ -64,13 +74,26 @@ namespace AttaxPpt
 
         // Frame gate (Hoiko OperateController): wait until the accumulator
         // permits the next command. If the frame counter stops advancing
-        // (pause/menu), proceed after 3 s rather than deadlocking.
+        // (pause/menu), proceed after 3 s rather than deadlocking. The
+        // whole gate is also capped by GateDeadlineMs: a counter that
+        // changes without increasing defeats the stall escape, so on the
+        // deadline the accumulator is reset, a line is logged, and the
+        // command proceeds anyway.
         private void Gate()
         {
             var sw = Stopwatch.StartNew();
+            var total = Stopwatch.StartNew();
             int lastSeen = _profile.GetMatchFrames(_mem);
             while (true)
             {
+                if (total.ElapsedMilliseconds > GateDeadlineMs)
+                {
+                    _acc = 0;
+                    if (Log != null)
+                        Log.WriteLine("[exec] gate deadline exceeded after "
+                            + total.ElapsedMilliseconds + " ms; proceeding");
+                    return;
+                }
                 int f = _profile.GetMatchFrames(_mem);
                 if (f != lastSeen)
                 {

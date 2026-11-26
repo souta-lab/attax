@@ -40,6 +40,8 @@ namespace AttaxPpt.Tests
             TestPlanner();
             TestExecutorSimulated();
             TestExecutorEdges();
+            TestGateDeadline();
+            TestServeReadTimeout();
             TestFullTurn();
             TestRestartingBrain();
             TestTurnLoopGiveUpAndStatus();
@@ -345,6 +347,7 @@ namespace AttaxPpt.Tests
             public int LockDown;
             public int HoldGame = -1;
             public int Frames;
+            public int FrameStep = 1;   // -1 models a counter that changes but never increases
             public bool KickOnFirstRotate;
             public int MinPieceX = 0;   // game byte floor: the wall the game refuses to cross
 
@@ -363,7 +366,7 @@ namespace AttaxPpt.Tests
             public override int GetComingGarbage(IMemoryReader m, int p) { return 0; }
             public override int GetOverheadGarbage(IMemoryReader m, int p) { return 0; }
             public override int GetGameState(IMemoryReader m, int p) { return 0; }
-            public override int GetMatchFrames(IMemoryReader m) { return ++Frames; } // every read = a new frame
+            public override int GetMatchFrames(IMemoryReader m) { return Frames += FrameStep; } // every read = a new frame
             public override bool GetStartAnimation(IMemoryReader m) { return false; }
             public override bool GetIsOnline(IMemoryReader m) { return false; }
             public override bool GetMatching(IMemoryReader m) { return true; }
@@ -470,6 +473,32 @@ namespace AttaxPpt.Tests
             var execD = new Executor(gd, new FakeMemoryReader(0), 0, new ModelPad(gd), 25, 300);
             Check(execD.DropAtCurrentPosition(), "drop-at-current-position confirms");
             Eq(gd.LockDown, 1, "drop-at-current-position locks the piece");
+        }
+
+        // ---------- gate absolute deadline (v0.1.5) ----------
+
+        private static void TestGateDeadline()
+        {
+            // Frame counter that changes on every read but never
+            // increases (FrameStep -1): the accumulator never reaches
+            // 100 and the 3 s stall escape never fires, because every
+            // change restarts it. Pre-v0.1.5 Gate() blocked here
+            // forever with no log line. The absolute deadline must
+            // release the gate, log the fact, and let the drop land.
+            var g = new ModelProfile { Frames = 100000, FrameStep = -1 };
+            var log = new StringWriter();
+            var exec = new Executor(g, new FakeMemoryReader(0), 0, new ModelPad(g), 25, 300);
+            exec.Log = log;
+            exec.GateDeadlineMs = 300;
+            var plan = new Plan { TargetRotation = 0, TargetX = 3, Piece = 4 };
+            plan.Commands.Add(PadCommand.HardDrop);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var res = exec.Execute(plan, new ExecContext());
+            sw.Stop();
+            Check(res == ExecResult.Done, "gate deadline: execution completes despite a chattering counter");
+            Check(log.ToString().Contains("gate deadline exceeded"), "gate deadline: the release is logged");
+            Check(sw.ElapsedMilliseconds < 5000, "gate deadline: released promptly (took " + sw.ElapsedMilliseconds + " ms)");
+            Eq(g.LockDown, 1, "gate deadline: the piece still drops after the release");
         }
 
         // ---------- one full turn over fake PPT2 memory ----------
@@ -581,6 +610,83 @@ namespace AttaxPpt.Tests
             catch (InvalidOperationException) { propagated = true; }
             Check(propagated, "restarting brain: kernel error propagates (no restart)");
             Eq(factoryCalls2, 0, "restarting brain: factory untouched on kernel error");
+        }
+
+        // ---------- serve read timeout + brain restart on timeout (v0.1.5) ----------
+
+        // A stream whose every read stalls: models a pfserve that
+        // wedges mid-response. Read() itself sleeps, so the caller's
+        // asynchronous wait is what has to give up.
+        private sealed class StallStream : Stream
+        {
+            private readonly int _delayMs;
+            public StallStream(int delayMs) { _delayMs = delayMs; }
+            public override bool CanRead { get { return true; } }
+            public override bool CanSeek { get { return false; } }
+            public override bool CanWrite { get { return false; } }
+            public override long Length { get { throw new NotSupportedException(); } }
+            public override long Position { get { return 0; } set { throw new NotSupportedException(); } }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                Thread.Sleep(_delayMs);
+                if (count > 0) buffer[offset] = 0xAB;
+                return count > 0 ? 1 : 0;
+            }
+            public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+            public override void SetLength(long value) { throw new NotSupportedException(); }
+            public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+        }
+
+        private static void TestServeReadTimeout()
+        {
+            // Ordinary stream: the full read lands well inside budget.
+            var ms = new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            var hdr = PfServeClient.ReadExact(ms, 8, 1000);
+            Eq(hdr.Length, 8, "read timeout: plain stream reads fully");
+            Eq(hdr[7], 8, "read timeout: plain stream bytes are intact");
+
+            // Slow but alive: partial reads inside the total budget
+            // still complete (the budget spans chunks, it is not
+            // per-chunk).
+            var slow = PfServeClient.ReadExact(new StallStream(10), 3, 5000);
+            Eq(slow.Length, 3, "read timeout: slow partial reads complete within budget");
+
+            // Wedged: no response inside the budget -> TimeoutException
+            // instead of an infinite block.
+            bool timedOut = false;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try { PfServeClient.ReadExact(new StallStream(600), 4, 150); }
+            catch (TimeoutException) { timedOut = true; }
+            sw.Stop();
+            Check(timedOut, "read timeout: wedged stream throws TimeoutException");
+            Check(sw.ElapsedMilliseconds < 4000, "read timeout: thrown promptly (took " + sw.ElapsedMilliseconds + " ms)");
+
+            // The timeout rides the RestartingBrain path: fresh child,
+            // one retry, decision comes from the replacement.
+            int factoryCalls = 0;
+            var log = new StringWriter();
+            var good = new StubBrain(new Decision { Status = 0, Kind = 4, X = 5 });
+            var rb = new RestartingBrain(
+                new StubBrain(new TimeoutException("pfserve response timed out after 15000 ms")),
+                () => { factoryCalls++; return good; },
+                log, null);
+            var d = rb.Decide(new byte[432]);
+            Eq(d.X, 5, "read timeout: decision comes from the restarted brain");
+            Eq(factoryCalls, 1, "read timeout: factory called exactly once");
+            Check(log.ToString().Contains("response timeout"), "read timeout: restart is logged as a timeout");
+
+            // If the replacement also times out, the exception
+            // propagates out of Decide: the session records it as its
+            // stop reason rather than hanging or going silent.
+            var rb2 = new RestartingBrain(
+                new StubBrain(new TimeoutException("first")),
+                () => new StubBrain(new TimeoutException("second")),
+                new StringWriter(), null);
+            bool propagated = false;
+            try { rb2.Decide(new byte[432]); }
+            catch (TimeoutException) { propagated = true; }
+            Check(propagated, "read timeout: a second timeout propagates to the session");
         }
 
         // ---------- turn loop: give-up + between-match status (v0.1.4) ----------

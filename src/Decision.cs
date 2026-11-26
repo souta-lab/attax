@@ -142,6 +142,16 @@ namespace AttaxPpt
         private readonly Stream _stdout;
         public string DeviceBanner { get; private set; }
 
+        // Budget for one serve response read (header or block). A
+        // pfserve that wedges mid-response otherwise blocked Decide()
+        // forever on a bare Stream.Read with no way out (anya's v0.1.4
+        // live log can end this way too). On expiry ReadExact throws
+        // TimeoutException, which RestartingBrain treats as recoverable
+        // (fresh child, one retry); if the retry also times out, the
+        // exception propagates and the session records it as its stop
+        // reason instead of going silent.
+        public int ResponseTimeoutMs = 15000;
+
         // exe: path to pfserve.exe; spv/tables: engine data files.
         // gpuProfile: "guideline" for PPT (env ATTAX_GPU_PROFILE).
         // gpuDevice: optional device-name substring (pfserve argv[4] slot is
@@ -199,11 +209,28 @@ namespace AttaxPpt
 
         private byte[] ReadExact(int n)
         {
+            return ReadExact(_stdout, n, ResponseTimeoutMs);
+        }
+
+        // Read exactly n bytes within timeoutMs (total, across partial
+        // reads). Each chunk waits asynchronously so a stream that
+        // never delivers cannot park the caller forever; on timeout the
+        // pending read is abandoned (the caller disposes the process,
+        // which closes the pipe under it).
+        public static byte[] ReadExact(Stream stream, int n, int timeoutMs)
+        {
             var buf = new byte[n];
             int off = 0;
+            var sw = Stopwatch.StartNew();
             while (off < n)
             {
-                int got = _stdout.Read(buf, off, n - off);
+                long remaining = timeoutMs - sw.ElapsedMilliseconds;
+                if (remaining <= 0)
+                    throw new TimeoutException("pfserve response timed out after " + timeoutMs + " ms");
+                var ar = stream.BeginRead(buf, off, n - off, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne((int)remaining))
+                    throw new TimeoutException("pfserve response timed out after " + timeoutMs + " ms");
+                int got = stream.EndRead(ar);
                 if (got == 0) throw new EndOfStreamException("pfserve closed stdout");
                 off += got;
             }
@@ -219,10 +246,12 @@ namespace AttaxPpt
     }
 
     // Brain wrapper that survives a desynchronised pfserve: a protocol
-    // violation (or a broken pipe) means the byte stream can no longer
-    // be trusted, so the child is replaced and the same record is
-    // retried exactly once. A kernel error (status 2) is a real engine
-    // error and is NOT retried — it propagates as before.
+    // violation (or a broken pipe, or a response that never arrives)
+    // means the byte stream can no longer be trusted, so the child is
+    // replaced and the same record is retried exactly once. If the
+    // retry also fails, that exception propagates — the session then
+    // records it as its stop reason. A kernel error (status 2) is a
+    // real engine error and is NOT retried — it propagates as before.
     public sealed class RestartingBrain : IBrain, IDisposable
     {
         private IBrain _current;
@@ -244,10 +273,12 @@ namespace AttaxPpt
             {
                 return _current.Decide(record);
             }
-            catch (Exception ex) when (ex is ServeProtocolException || ex is InvalidDataException || ex is IOException)
+            catch (Exception ex) when (ex is ServeProtocolException || ex is InvalidDataException || ex is IOException || ex is TimeoutException)
             {
                 if (_log != null)
-                    _log.WriteLine("[brain] pfserve protocol violation (" + ex.Message + "); restarted pfserve");
+                    _log.WriteLine(ex is TimeoutException
+                        ? "[brain] pfserve response timeout (" + ex.Message + "); restarted pfserve"
+                        : "[brain] pfserve protocol violation (" + ex.Message + "); restarted pfserve");
                 var old = _current as IDisposable;
                 if (old != null) old.Dispose();
                 _current = _factory();

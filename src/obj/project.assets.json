@@ -419,7 +419,7 @@
     "/home/hatch/.nuget/packages/": {}
   },
   "project": {
-    "version": "0.1.4",
+    "version": "0.1.5",
     "restore": {
       "projectUniqueName": "/home/hatch/workspace/attax-ppt-fix/src/AttaxPpt.csproj",
       "projectName": "AttaxPpt",
