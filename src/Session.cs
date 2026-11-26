@@ -129,6 +129,7 @@ namespace AttaxPpt
         }
 
         public int TurnsPlayed { get { return _loop != null ? _loop.TurnsPlayed : 0; } }
+        public int GiveUps { get { return _loop != null ? _loop.GiveUps : 0; } }
 
         // True while a pad is plugged in and manual taps can be sent
         // (menus, character select — anywhere the bot itself is idle).
@@ -154,6 +155,16 @@ namespace AttaxPpt
         private void Status(string phase)
         {
             if (_status != null) _status(phase);
+        }
+
+        // Every exit path out of Run() ends with exactly one of these:
+        // a [session] stopped line in the log and the reason on the
+        // status line. A session that just goes quiet is
+        // indistinguishable from a crash in a pasted log tail.
+        private void EndReason(string reason)
+        {
+            _log.WriteLine("[session] stopped: " + reason);
+            Status("Stopped — " + reason);
         }
 
         private PptProfile Profile()
@@ -239,7 +250,11 @@ namespace AttaxPpt
 
             PptProfile profile = Profile();
             var mem = new Win32MemoryReader(profile.ProcessName);
-            if (!Attach(profile, mem)) return _stopRequested ? 0 : 2;
+            if (!Attach(profile, mem))
+            {
+                EndReason(_stopRequested ? "user requested stop. turns=0 give-ups=0" : "game not found");
+                return _stopRequested ? 0 : 2;
+            }
             if (SessionOptions.Has(_opts, "probe"))
             {
                 DumpSnapshots(profile, mem);
@@ -268,7 +283,7 @@ namespace AttaxPpt
             {
                 _pad = null;
                 _log.WriteLine("could not plug in the virtual controller (the [pad] lines above hold the per-slot results and error details)");
-                Status("Controller failed (see log)");
+                EndReason("controller failed");
                 return 3;
             }
             _padLive = true;
@@ -284,21 +299,26 @@ namespace AttaxPpt
             // Everything after the plug is inside the try: a failure
             // while starting the brain or building the loop must
             // unplug just like a failure inside the loop does.
-            PfServeClient brain = null;
+            RestartingBrain brain = null;
             TurnLoop loop = null;
             try
             {
-                brain = new PfServeClient(
-                    SessionOptions.Get(_opts, "pfserve", Path.Combine(dir, "pfserve.exe")),
-                    SessionOptions.Get(_opts, "spv", Path.Combine(dir, "pfl_r15_serve.spv")),
-                    SessionOptions.Get(_opts, "tables", Path.Combine(dir, "tables.bin")),
-                    SessionOptions.Get(_opts, "profile", "guideline"),
-                    _opts.ContainsKey("gpu") ? _opts["gpu"] : null);
-                _log.WriteLine("brain ready: " + brain.DeviceBanner);
-                Status("Playing — " + brain.DeviceBanner);
+                string pfserveExe = SessionOptions.Get(_opts, "pfserve", Path.Combine(dir, "pfserve.exe"));
+                string spvPath = SessionOptions.Get(_opts, "spv", Path.Combine(dir, "pfl_r15_serve.spv"));
+                string tablesPath = SessionOptions.Get(_opts, "tables", Path.Combine(dir, "tables.bin"));
+                string gpuProfile = SessionOptions.Get(_opts, "profile", "guideline");
+                string gpuDevice = _opts.ContainsKey("gpu") ? _opts["gpu"] : null;
+                var client = new PfServeClient(pfserveExe, spvPath, tablesPath, gpuProfile, gpuDevice);
+                _log.WriteLine("brain ready: " + client.DeviceBanner);
+                Status("Playing — " + client.DeviceBanner);
+                brain = new RestartingBrain(client,
+                    () => new PfServeClient(pfserveExe, spvPath, tablesPath, gpuProfile, gpuDevice),
+                    _log, s => Status(s));
 
                 var executor = new Executor(profile, mem, player, pad, speed, confirmTimeout);
+                executor.Log = _log;
                 loop = new TurnLoop(profile, mem, player, brain, executor, viewNext, _log);
+                loop.StatusCallback = _status;
                 loop.MaxTurns = int.Parse(SessionOptions.Get(_opts, "turns", "0"));
                 _loop = loop;
                 if (_stopRequested) loop.StopRequested = true;
@@ -307,7 +327,7 @@ namespace AttaxPpt
             catch (Exception ex)
             {
                 _log.WriteLine("fatal: " + ex.Message);
-                Status("Error: " + ex.Message);
+                EndReason("error: " + ex.Message);
                 return 1;
             }
             finally
@@ -318,8 +338,10 @@ namespace AttaxPpt
                 pad.Disconnect();
                 if (brain != null) brain.Dispose();
             }
-            _log.WriteLine("done. turns played: " + loop.TurnsPlayed);
-            Status("Stopped — turns played: " + loop.TurnsPlayed);
+            _log.WriteLine("done. turns played: " + loop.TurnsPlayed
+                + (loop.GiveUps > 0 ? " (give-ups: " + loop.GiveUps + ")" : ""));
+            EndReason((_stopRequested ? "user requested stop" : "finished")
+                + ". turns=" + loop.TurnsPlayed + " give-ups=" + loop.GiveUps);
             return 0;
         }
     }

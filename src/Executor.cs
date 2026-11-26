@@ -18,6 +18,7 @@
 // which absorbs wall-kick displacement.
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 
 namespace AttaxPpt
@@ -44,6 +45,10 @@ namespace AttaxPpt
         private readonly int _confirmTimeoutMs;
         private int _lastFrame = -1;
         private int _acc;
+
+        // Step-timeout diagnostics go here when set (Session wires the
+        // session log). May be null.
+        public TextWriter Log;
 
         public Executor(PptProfile profile, IMemoryReader mem, int player, IPad pad, int speed, int confirmTimeoutMs)
         {
@@ -98,9 +103,10 @@ namespace AttaxPpt
             return false;
         }
 
-        private bool Step(PadCommand cmd, Func<bool> confirm)
+        private bool Step(PadCommand cmd, string name, Func<bool> confirm)
         {
             Gate();
+            int xBefore = Piece().X;
             _pad.Set(PadMapping.For(cmd));
             var sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < _confirmTimeoutMs)
@@ -109,6 +115,13 @@ namespace AttaxPpt
                 Thread.Sleep(1);
             }
             _pad.Release();
+            if (Log != null)
+            {
+                var st = Piece();
+                Log.WriteLine("[exec] step timeout: " + name
+                    + " xBefore=" + xBefore + " xNow=" + st.X
+                    + " rot=" + st.Rotation + " lock=" + st.LockDown);
+            }
             return false;
         }
 
@@ -116,6 +129,7 @@ namespace AttaxPpt
         {
             int x0 = Piece().X;
             return Step(right ? PadCommand.MoveRight : PadCommand.MoveLeft,
+                        right ? "MoveRight" : "MoveLeft",
                         () => Piece().X != x0);
         }
 
@@ -123,58 +137,106 @@ namespace AttaxPpt
         {
             int target = (Piece().Rotation + (cw ? 1 : 3)) & 3;
             return Step(cw ? PadCommand.RotateCw : PadCommand.RotateCcw,
+                        cw ? "RotateCw" : "RotateCcw",
                         () => Piece().Rotation == target);
         }
 
+        // Absolute-target driving: the plan's spawn-relative command
+        // list is NOT replayed step by step. Counting steps from spawn
+        // (anchor 3) can never succeed for a piece that is not at spawn
+        // — a re-plan after a timeout, a piece displaced by a wall
+        // kick — which is exactly where the old executor burned all 3
+        // attempts. Instead the live piece is driven to the plan's
+        // absolute target (rotation, anchor x) and dropped, the same
+        // shape the old verify-and-correct loop already used.
+        //
+        // A move step the game refuses with zero X change is a stable
+        // edge (wall / collision), not a failure: the piece is as far
+        // as it can go (e.g. an O piece whose target anchor -1 would
+        // need byte 0), so execution accepts the position and drops.
         public ExecResult Execute(Plan plan, ExecContext ctx)
         {
-            bool dropDeferred = false;
-            foreach (var cmd in plan.Commands)
+            if (plan.UseHold)
             {
-                if (cmd == PadCommand.HardDrop) { dropDeferred = true; continue; }
-                bool ok;
-                switch (cmd)
-                {
-                    case PadCommand.Hold:
-                        {
-                            int h0 = _profile.GetHold(_mem, _player);
-                            ok = Step(PadCommand.Hold, () => _profile.GetHold(_mem, _player) != h0);
-                            if (ok) ctx.HoldUsed = true;
-                            break;
-                        }
-                    case PadCommand.MoveLeft: ok = StepMove(false); break;
-                    case PadCommand.MoveRight: ok = StepMove(true); break;
-                    case PadCommand.RotateCw: ok = StepRotate(true); break;
-                    case PadCommand.RotateCcw: ok = StepRotate(false); break;
-                    default: ok = true; break;
-                }
+                int h0 = _profile.GetHold(_mem, _player);
+                bool held = Step(PadCommand.Hold, "Hold", () => _profile.GetHold(_mem, _player) != h0);
                 if (Piece().LockDown == 1) return ExecResult.LockedEarly;
-                if (!ok) return ExecResult.TimedOut;
+                if (!held) return ExecResult.TimedOut;
+                ctx.HoldUsed = true;
             }
 
-            // Verify-and-correct against the plan target, from live memory.
-            for (int iter = 0; iter < 16; iter++)
+            var rot = DriveRotation(plan.TargetRotation);
+            if (rot != ExecResult.Done) return rot;
+
+            bool reached;
+            var mv = DriveToX(plan.TargetX, out reached);
+            if (mv != ExecResult.Done) return mv;
+
+            if (!plan.Commands.Contains(PadCommand.HardDrop)) return ExecResult.Done; // plan without a drop (not expected)
+            bool dropped = Step(PadCommand.HardDrop, "HardDrop", () => Piece().LockDown == 1);
+            return dropped ? ExecResult.Done : ExecResult.TimedOut;
+        }
+
+        private ExecResult DriveRotation(int target)
+        {
+            for (int i = 0; i < 8; i++)
             {
                 var st = Piece();
                 if (st.LockDown == 1) return ExecResult.LockedEarly;
-                if (st.Rotation != plan.TargetRotation)
+                if (st.Rotation == target) return ExecResult.Done;
+                int cwDist = (target - st.Rotation + 4) & 3;
+                if (!StepRotate(cwDist <= 2))
                 {
-                    int cwDist = (plan.TargetRotation - st.Rotation + 4) & 3;
-                    if (!StepRotate(cwDist <= 2)) return ExecResult.TimedOut;
-                    continue;
+                    if (Piece().LockDown == 1) return ExecResult.LockedEarly;
+                    return ExecResult.TimedOut;
                 }
-                int anchorX = st.X - 1; // game byte = anchor + 1 (design memo §4.3)
-                if (anchorX != plan.TargetX)
-                {
-                    if (!StepMove(anchorX < plan.TargetX)) return ExecResult.TimedOut;
-                    continue;
-                }
-                break;
             }
+            var last = Piece();
+            if (last.LockDown == 1) return ExecResult.LockedEarly;
+            return last.Rotation == target ? ExecResult.Done : ExecResult.TimedOut;
+        }
 
-            if (!dropDeferred) return ExecResult.Done; // plan without a drop (not expected)
-            bool dropped = Step(PadCommand.HardDrop, () => Piece().LockDown == 1);
-            return dropped ? ExecResult.Done : ExecResult.TimedOut;
+        private ExecResult DriveToX(int targetAnchor, out bool reachedTarget)
+        {
+            reachedTarget = false;
+            for (int i = 0; i < 24; i++)
+            {
+                var st = Piece();
+                if (st.LockDown == 1) return ExecResult.LockedEarly;
+                int anchor = st.X - 1; // game byte = anchor + 1 (design memo §4.3)
+                if (anchor == targetAnchor) { reachedTarget = true; return ExecResult.Done; }
+                int xBefore = st.X;
+                bool ok = StepMove(anchor < targetAnchor);
+                if (Piece().LockDown == 1) return ExecResult.LockedEarly;
+                if (!ok)
+                {
+                    if (Piece().X == xBefore)
+                    {
+                        // Refused with zero movement: a stable edge.
+                        if (Log != null)
+                            Log.WriteLine("[exec] move toward anchor x=" + targetAnchor
+                                + " refused at byte " + xBefore + " (anchor " + (xBefore - 1)
+                                + "); accepting stable edge");
+                        return ExecResult.Done;
+                    }
+                    return ExecResult.TimedOut;
+                }
+            }
+            var last = Piece();
+            if (last.LockDown == 1) return ExecResult.LockedEarly;
+            reachedTarget = (last.X - 1 == targetAnchor);
+            return reachedTarget ? ExecResult.Done : ExecResult.TimedOut;
+        }
+
+        // Drop the piece wherever it currently sits. Used when a turn
+        // gives up on its plan: abandoning the piece undropped lets
+        // gravity lock it off-plan mid-fall, which desynchronises the
+        // next piece's step confirmations (the failure cascades), so a
+        // give-up always tries to drop at the live position first.
+        public bool DropAtCurrentPosition()
+        {
+            if (Piece().LockDown == 1) return true;
+            return Step(PadCommand.HardDrop, "HardDrop", () => Piece().LockDown == 1);
         }
     }
 }

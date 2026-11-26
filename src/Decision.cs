@@ -71,17 +71,41 @@ namespace AttaxPpt
         }
     }
 
+    // A serve block that fails structural validation. Distinct from a
+    // kernel error (status 2): the bytes themselves cannot be trusted,
+    // so no field of the block may reach the executor. RestartingBrain
+    // treats this as recoverable (a fresh pfserve is spawned).
+    public sealed class ServeProtocolException : InvalidDataException
+    {
+        public ServeProtocolException(string message) : base(message) { }
+    }
+
     public static class ServeBlockParser
     {
         // Compact block: u32 status; head (6 i32 placement, u32 usedHold,
         // f64 value, u64 nodes, u32 depth); u32 nCand; candidates (36 B
         // each); u32 nPlies (0); trailer 4 x f64 (wall, gpu, 0, wall-gpu).
+        // The expected length is exactly 92 + 36 * nCand. Anything else
+        // means the stream is misaligned and every field after the head
+        // is garbage (a misread trailer once produced a wallMs of
+        // -1.36e203), so the block is rejected before fields are read.
         public static Decision Parse(byte[] block)
         {
-            if (block.Length < 56) throw new InvalidDataException("serve block too short: " + block.Length);
+            if (block.Length >= 4 && BitConverter.ToInt32(block, 0) == 2)
+                throw new InvalidOperationException("pfserve: kernel error (serve status 2)");
+            if (block.Length < 92)
+                throw new ServeProtocolException("serve block too short: " + block.Length + " (minimum 92)");
+            int nCand = BitConverter.ToInt32(block, 52);
+            if (nCand < 0 || nCand > 1024)
+                throw new ServeProtocolException("serve block nCand implausible: " + nCand);
+            if (block.Length != 92 + 36 * nCand)
+                throw new ServeProtocolException("serve block length " + block.Length
+                    + " does not match nCand " + nCand + " (expected " + (92 + 36 * nCand) + ")");
+            int nPlies = BitConverter.ToInt32(block, 56 + 36 * nCand);
+            if (nPlies != 0)
+                throw new ServeProtocolException("serve block nPlies must be 0 in compact form, got " + nPlies);
             var d = new Decision();
             d.Status = BitConverter.ToInt32(block, 0);
-            if (d.Status == 2) throw new InvalidOperationException("pfserve: kernel error (serve status 2)");
             d.Kind = KindMap.FromWire(BitConverter.ToInt32(block, 4));
             d.Rotation = BitConverter.ToInt32(block, 8);
             d.X = BitConverter.ToInt32(block, 12);
@@ -93,12 +117,16 @@ namespace AttaxPpt
             d.Nodes = BitConverter.ToInt64(block, 40);
             d.Depth = BitConverter.ToInt32(block, 48);
             int trailer = block.Length - 32;
-            if (trailer >= 56)
-            {
-                d.WallMs = BitConverter.ToDouble(block, trailer);
-                d.GpuMs = BitConverter.ToDouble(block, trailer + 8);
-            }
+            d.WallMs = BitConverter.ToDouble(block, trailer);
+            d.GpuMs = BitConverter.ToDouble(block, trailer + 8);
+            if (!IsSaneMs(d.WallMs) || !IsSaneMs(d.GpuMs))
+                throw new ServeProtocolException("serve block trailer times out of range: wallMs=" + d.WallMs + " gpuMs=" + d.GpuMs);
             return d;
+        }
+
+        private static bool IsSaneMs(double v)
+        {
+            return !double.IsNaN(v) && !double.IsInfinity(v) && v >= 0 && v < 60000;
         }
     }
 
@@ -187,6 +215,51 @@ namespace AttaxPpt
             try { _stdin.Close(); } catch { }
             try { if (!_proc.HasExited) _proc.Kill(); } catch { }
             _proc.Dispose();
+        }
+    }
+
+    // Brain wrapper that survives a desynchronised pfserve: a protocol
+    // violation (or a broken pipe) means the byte stream can no longer
+    // be trusted, so the child is replaced and the same record is
+    // retried exactly once. A kernel error (status 2) is a real engine
+    // error and is NOT retried — it propagates as before.
+    public sealed class RestartingBrain : IBrain, IDisposable
+    {
+        private IBrain _current;
+        private readonly Func<IBrain> _factory;
+        private readonly TextWriter _log;
+        private readonly Action<string> _onRestart;
+
+        public RestartingBrain(IBrain initial, Func<IBrain> factory, TextWriter log, Action<string> onRestart)
+        {
+            _current = initial;
+            _factory = factory;
+            _log = log;
+            _onRestart = onRestart;
+        }
+
+        public Decision Decide(byte[] record)
+        {
+            try
+            {
+                return _current.Decide(record);
+            }
+            catch (Exception ex) when (ex is ServeProtocolException || ex is InvalidDataException || ex is IOException)
+            {
+                if (_log != null)
+                    _log.WriteLine("[brain] pfserve protocol violation (" + ex.Message + "); restarted pfserve");
+                var old = _current as IDisposable;
+                if (old != null) old.Dispose();
+                _current = _factory();
+                if (_onRestart != null) _onRestart("pfserve restarted (protocol error recovered)");
+                return _current.Decide(record);
+            }
+        }
+
+        public void Dispose()
+        {
+            var d = _current as IDisposable;
+            if (d != null) d.Dispose();
         }
     }
 }

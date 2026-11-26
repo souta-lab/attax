@@ -36,9 +36,13 @@ namespace AttaxPpt.Tests
             TestPpt1Recognition();
             TestRecordBuilder();
             TestServeBlockParser();
+            TestServeBlockValidation();
             TestPlanner();
             TestExecutorSimulated();
+            TestExecutorEdges();
             TestFullTurn();
+            TestRestartingBrain();
+            TestTurnLoopGiveUpAndStatus();
             TestManualPad();
             TestScpConnect();
             TestPadDisconnectOnce();
@@ -250,6 +254,63 @@ namespace AttaxPpt.Tests
             Check(Math.Abs(d.WallMs - 0.25) < 1e-9, "block wall ms");
         }
 
+        // ---------- serve block structural validation (v0.1.4) ----------
+
+        private static byte[] BuildBlock(int status, int nCand, int nPlies, double wall, double gpu)
+        {
+            var block = new List<byte>();
+            Action<int> i32 = v => block.AddRange(BitConverter.GetBytes(v));
+            Action<uint> u32 = v => block.AddRange(BitConverter.GetBytes(v));
+            Action<double> f64 = v => block.AddRange(BitConverter.GetBytes(v));
+            i32(status);         // status
+            i32(2);              // kind = wire T
+            i32(1);              // rotation
+            i32(4);              // x
+            i32(19);             // y
+            i32(0);              // srs
+            i32(0);              // tspin
+            u32(1);              // usedHold
+            f64(1.5);            // value
+            block.AddRange(BitConverter.GetBytes(123456L)); // nodes
+            i32(9);              // depth
+            i32(nCand);
+            for (int i = 0; i < nCand * 36; i++) block.Add(0);
+            i32(nPlies);
+            f64(wall); f64(gpu); f64(0.0); f64(wall - gpu);
+            return block.ToArray();
+        }
+
+        private static bool ThrowsServeProtocol(byte[] block)
+        {
+            try { ServeBlockParser.Parse(block); return false; }
+            catch (ServeProtocolException) { return true; }
+        }
+
+        private static void TestServeBlockValidation()
+        {
+            var ok = BuildBlock(0, 2, 0, 3.5, 3.0);
+            Eq(ok.Length, 164, "validation: nCand=2 block is 164 bytes");
+            var d = ServeBlockParser.Parse(ok);
+            Eq(d.X, 4, "validation: nCand=2 block parses x");
+            Check(Math.Abs(d.WallMs - 3.5) < 1e-9, "validation: trailer read at the nCand-shifted offset");
+
+            Check(ThrowsServeProtocol(BuildBlock(0, 0, 0, -1.36e203, 0.5)),
+                "validation: garbage wallMs (-1.36e203) is a protocol violation");
+            Check(ThrowsServeProtocol(BuildBlock(0, 0, 0, double.NaN, 0.5)),
+                "validation: NaN wallMs is a protocol violation");
+            var truncated = BuildBlock(0, 1, 0, 1.0, 0.5);
+            Array.Resize(ref truncated, truncated.Length - 4);
+            Check(ThrowsServeProtocol(truncated), "validation: length/nCand mismatch is a protocol violation");
+            Check(ThrowsServeProtocol(BuildBlock(0, 0, 1, 1.0, 0.5)),
+                "validation: nPlies=1 is a protocol violation");
+            Check(ThrowsServeProtocol(new byte[60]), "validation: short block is a protocol violation");
+
+            bool kernel = false;
+            try { ServeBlockParser.Parse(BuildBlock(2, 0, 0, 1.0, 0.5)); }
+            catch (InvalidOperationException) { kernel = true; }
+            Check(kernel, "validation: status 2 stays a kernel error, not a protocol violation");
+        }
+
         // ---------- planner ----------
 
         private static void TestPlanner()
@@ -285,6 +346,7 @@ namespace AttaxPpt.Tests
             public int HoldGame = -1;
             public int Frames;
             public bool KickOnFirstRotate;
+            public int MinPieceX = 0;   // game byte floor: the wall the game refuses to cross
 
             public override string Name { get { return "model"; } }
             public override string ProcessName { get { return "model"; } }
@@ -320,7 +382,7 @@ namespace AttaxPpt.Tests
             public void Release() { }
             public void Set(PadButtons b)
             {
-                if (b == PadButtons.Left) _g.PieceX -= 1;
+                if (b == PadButtons.Left) { if (_g.PieceX > _g.MinPieceX) _g.PieceX -= 1; }
                 else if (b == PadButtons.Right) _g.PieceX += 1;
                 else if (b == PadButtons.B)
                 {
@@ -370,6 +432,44 @@ namespace AttaxPpt.Tests
             var ctx3 = new ExecContext();
             var res3 = exec3.Execute(plan3, ctx3);
             Check(res3 == ExecResult.Done && ctx3.HoldUsed, "executor hold registers in context");
+        }
+
+        // ---------- executor edges: wall refusal + non-spawn start (v0.1.4) ----------
+
+        private static void TestExecutorEdges()
+        {
+            // Wall: the O piece's target anchor -1 would need byte 0,
+            // which the game never reports; the last left step is
+            // refused with zero movement. The old executor timed out
+            // here on every attempt (anya's log). Execution must
+            // accept the stable edge and drop at byte 1 (anchor 0).
+            var gw = new ModelProfile { MinPieceX = 1 };
+            var logW = new StringWriter();
+            var execW = new Executor(gw, new FakeMemoryReader(0), 0, new ModelPad(gw), 25, 300);
+            execW.Log = logW;
+            var planW = new Plan { TargetRotation = 0, TargetX = -1, Piece = 3 };
+            planW.Commands.Add(PadCommand.HardDrop);
+            var resW = execW.Execute(planW, new ExecContext());
+            Check(resW == ExecResult.Done, "executor accepts a stable edge at the wall");
+            Eq(gw.PieceX, 1, "executor stops at byte 1 for an anchor -1 target");
+            Check(logW.ToString().Contains("refused"), "executor logs the refused step");
+
+            // Non-spawn start: the piece is already off spawn (byte 2,
+            // e.g. a re-plan after a kick). The spawn-counting plan
+            // could never succeed; absolute driving reaches the target.
+            var gn = new ModelProfile { PieceX = 2 };
+            var execN = new Executor(gn, new FakeMemoryReader(0), 0, new ModelPad(gn), 25, 300);
+            var planN = new Plan { TargetRotation = 0, TargetX = 6, Piece = 4 };
+            planN.Commands.Add(PadCommand.HardDrop);
+            var resN = execN.Execute(planN, new ExecContext());
+            Check(resN == ExecResult.Done, "executor drives from a non-spawn position");
+            Eq(gn.PieceX, 7, "executor reaches byte 7 (anchor 6) from byte 2");
+
+            // DropAtCurrentPosition drops immediately (give-up path).
+            var gd = new ModelProfile();
+            var execD = new Executor(gd, new FakeMemoryReader(0), 0, new ModelPad(gd), 25, 300);
+            Check(execD.DropAtCurrentPosition(), "drop-at-current-position confirms");
+            Eq(gd.LockDown, 1, "drop-at-current-position locks the piece");
         }
 
         // ---------- one full turn over fake PPT2 memory ----------
@@ -438,6 +538,117 @@ namespace AttaxPpt.Tests
             // The decision was x=5 (anchor): game X byte must be 6, then locked.
             Eq(m.ReadByte(s.PieceBlock + 12), 6, "piece moved to anchor x=5 (game byte 6)");
             Eq(m.ReadByte(s.PieceBlock + 28), 1, "piece locked");
+        }
+
+        // ---------- brain restart on protocol violation (v0.1.4) ----------
+
+        private sealed class StubBrain : IBrain
+        {
+            private readonly Exception _toThrow;
+            private readonly Decision _decision;
+            public int Calls;
+            public StubBrain(Exception toThrow) { _toThrow = toThrow; }
+            public StubBrain(Decision decision) { _decision = decision; }
+            public Decision Decide(byte[] record)
+            {
+                Calls++;
+                if (_toThrow != null) throw _toThrow;
+                return _decision;
+            }
+        }
+
+        private static void TestRestartingBrain()
+        {
+            int factoryCalls = 0;
+            var log = new StringWriter();
+            var good = new StubBrain(new Decision { Status = 0, Kind = 4, X = 5 });
+            var rb = new RestartingBrain(
+                new StubBrain(new ServeProtocolException("serve block length mismatch")),
+                () => { factoryCalls++; return good; },
+                log, null);
+            var d = rb.Decide(new byte[432]);
+            Eq(d.X, 5, "restarting brain: decision comes from the fresh brain");
+            Eq(factoryCalls, 1, "restarting brain: factory called exactly once");
+            Check(log.ToString().Contains("protocol violation"), "restarting brain: restart is logged");
+
+            int factoryCalls2 = 0;
+            var rb2 = new RestartingBrain(
+                new StubBrain(new InvalidOperationException("pfserve: kernel error (serve status 2)")),
+                () => { factoryCalls2++; return good; },
+                new StringWriter(), null);
+            bool propagated = false;
+            try { rb2.Decide(new byte[432]); }
+            catch (InvalidOperationException) { propagated = true; }
+            Check(propagated, "restarting brain: kernel error propagates (no restart)");
+            Eq(factoryCalls2, 0, "restarting brain: factory untouched on kernel error");
+        }
+
+        // ---------- turn loop: give-up + between-match status (v0.1.4) ----------
+
+        private sealed class NoopPad : IPad
+        {
+            public bool Connect() { return true; }
+            public void Disconnect() { }
+            public void Release() { }
+            public void Set(PadButtons b) { }
+        }
+
+        private static void TestTurnLoopGiveUpAndStatus()
+        {
+            // Give-up: the pad never confirms anything, so every
+            // attempt times out. The loop must count the give-up, try
+            // the drop at the live position, and keep the match going.
+            var s = Ppt2Space.Build();
+            var m = s.Mem;
+            int[] ids = { 4, 6, 0, 5, 2 };
+            for (int i = 0; i < 5; i++) m.SetByte(s.NextPtr + i * 8, ids[i]);
+            m.SetInt32(0xB00000 + 8, 6);
+            m.SetByte(s.PieceBlock + 12, 4);
+            m.SetByte(s.PieceBlock + 16, 18);
+            m.SetInt32(s.Root + 772, 1000);
+            var stop = new ManualResetEvent(false);
+            var clock = new Thread(() =>
+            {
+                int f = 1000;
+                while (!stop.WaitOne(16)) { f++; m.SetInt32(s.Root + 772, f); }
+            });
+            clock.IsBackground = true;
+            clock.Start();
+
+            var profile = new Ppt2Profile();
+            var exec = new Executor(profile, m, 0, new NoopPad(), 25, 150);
+            var log = new StringWriter();
+            var loop = new TurnLoop(profile, m, 0, new FakeBrain(), exec, 5, log);
+            bool ok = loop.RunTurn();
+            stop.Set();
+            Check(ok, "give-up turn still returns true (the match continues)");
+            Eq(loop.GiveUps, 1, "give-up is counted");
+            Check(log.ToString().Contains("giving up this piece"), "give-up is logged");
+
+            // Status before any match: the wait must say the match
+            // has not started, not that it is over.
+            var s2 = Ppt2Space.Build();
+            var m2 = s2.Mem;
+            m2.SetByte(s2.PieceBlock + 12, 7); // piece not at the spawn byte
+            m2.SetInt32(s2.Root + 772, 1000);
+            var stop2 = new ManualResetEvent(false);
+            var clock2 = new Thread(() =>
+            {
+                int f = 1000;
+                while (!stop2.WaitOne(16)) { f++; m2.SetInt32(s2.Root + 772, f); }
+            });
+            clock2.IsBackground = true;
+            clock2.Start();
+            var exec2 = new Executor(profile, m2, 0, new NoopPad(), 25, 150);
+            string status = null;
+            var loop2 = new TurnLoop(profile, m2, 0, new FakeBrain(), exec2, 5, new StringWriter());
+            loop2.SpawnTimeoutMs = 300;
+            loop2.StatusCallback = st => status = st;
+            bool ok2 = loop2.RunTurn();
+            stop2.Set();
+            Check(!ok2, "no-spawn turn returns false");
+            Check(status != null && status.Contains("Waiting for a match"), "status before any match says waiting");
+            Check(loop2.LastStopReason == status, "last stop reason mirrors the status callback");
         }
 
         // ---------- manual pad panel path (SynchronizedPad) ----------

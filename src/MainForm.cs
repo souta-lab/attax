@@ -324,7 +324,11 @@ namespace AttaxPpt
         {
             string text = "Status: " + _phase;
             if (_running && _session != null && _session.TurnsPlayed > 0)
-                text += "  (turns: " + _session.TurnsPlayed + ")";
+            {
+                text += "  (turns: " + _session.TurnsPlayed;
+                if (_session.GiveUps > 0) text += ", give-ups: " + _session.GiveUps;
+                text += ")";
+            }
             _status.Text = text;
             // The manual pad is live only while a session owns a
             // plugged-in controller (never during Probe).

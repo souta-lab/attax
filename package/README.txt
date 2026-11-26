@@ -159,3 +159,20 @@ stale plugs.
   is NOT in this build.
 - The memory layout is Hoiko v0-beta1's. A game update can move it;
   that is what Probe is for.
+- v0.1.4 (stop-after-a-few-pieces fix): in v0.1.3 the bot could
+  stop a few pieces into a match. The executor counted its input
+  steps from the spawn position, so a piece whose target sat at
+  the left wall (anchor x=-1) could never be confirmed and burned
+  all its retries; giving up then left the piece undropped, which
+  broke the following pieces' confirmations too; and a garbled
+  engine timing value could end the session without a trace in
+  the log. v0.1.4 drives each piece to its target from its live
+  position, drops a given-up piece where it sits instead of
+  abandoning it, rejects malformed engine replies and restarts
+  the engine instead of dying, and writes the stop reason
+  ([session] stopped: ...) plus per-step timeout details
+  ([exec] step timeout: ...) to the log, so a stop now says why.
+  The between-matches wait also says what it is: "waiting for a
+  match" before the first match, "match over — press A to
+  rematch" after one. Covered by the offline tests; the
+  live-machine check is still outstanding.

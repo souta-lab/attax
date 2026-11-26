@@ -23,6 +23,18 @@ namespace AttaxPpt
         public int TurnsPlayed { get; private set; }
         public volatile bool StopRequested;
 
+        public int SpawnTimeoutMs = 30000;   // test seam; production keeps 30 s
+        public Action<string> StatusCallback; // GUI status line (may be null)
+        public string LastStopReason { get; private set; }
+        public int GiveUps { get; private set; }
+        private bool _matchSeen;
+
+        private void SetStatus(string s)
+        {
+            LastStopReason = s;
+            if (StatusCallback != null) StatusCallback(s);
+        }
+
         public TurnLoop(PptProfile profile, IMemoryReader mem, int player, IBrain brain,
                         Executor executor, int viewNext, TextWriter log)
         {
@@ -38,11 +50,27 @@ namespace AttaxPpt
         // Returns false when the match appears over (no move / no game).
         public bool RunTurn()
         {
-            if (!_executor.WaitForSpawn(30000))
+            if (!_executor.WaitForSpawn(SpawnTimeoutMs))
             {
-                _log.WriteLine("[turn] no spawn within 30 s (between matches?)");
+                // Two different waits share this timeout and must not
+                // be confused in the status line: before the first
+                // piece of a session the match simply has not started
+                // (the adapter sends no menu inputs by design); after
+                // a match was seen, the match is over and a rematch is
+                // a manual A press away.
+                if (!_matchSeen)
+                {
+                    _log.WriteLine("[turn] no spawn within 30 s (match not started yet)");
+                    SetStatus("Waiting for a match — start a match in the game; the bot plays from the first piece.");
+                }
+                else
+                {
+                    _log.WriteLine("[turn] no spawn within 30 s (match appears over; waiting for a rematch)");
+                    SetStatus("Match over — press A on the pad panel to rematch (menus are not automated).");
+                }
                 return false;
             }
+            _matchSeen = true;
 
             var ctx = new ExecContext();
             for (int attempt = 0; attempt < 3; attempt++)
@@ -51,6 +79,7 @@ namespace AttaxPpt
                 if (snap.Next[0] == KindMap.None)
                 {
                     _log.WriteLine("[turn] no falling piece in snapshot");
+                    SetStatus("No falling piece visible (see log)");
                     return false;
                 }
                 var record = DecisionRecordBuilder.Build(snap, !ctx.HoldUsed);
@@ -60,6 +89,7 @@ namespace AttaxPpt
                 if (decision.Status == 1)
                 {
                     _log.WriteLine("[turn] brain reports no move (game over?)");
+                    SetStatus("Brain reports no move — match over?");
                     return false;
                 }
                 var plan = CommandPlanner.Plan(snap, decision);
@@ -80,7 +110,22 @@ namespace AttaxPpt
                 }
                 _log.WriteLine("[turn] execution timed out; re-planning from live state (attempt " + (attempt + 1) + ")");
             }
-            _log.WriteLine("[turn] giving up this piece after 3 attempts");
+            // Give up the PLAN, not the piece: drop it where it sits.
+            // Abandoning it undropped lets gravity lock it off-plan
+            // mid-fall, and the stray lock desynchronises the next
+            // piece's step confirmations (the failure cascades into
+            // the following turns, as anya's full log showed).
+            bool dropped = _executor.DropAtCurrentPosition();
+            GiveUps++;
+            if (dropped)
+            {
+                int anchor = _profile.GetPieceState(_mem, _player).X - 1;
+                _log.WriteLine("[turn] giving up this piece after 3 attempts; dropped at live position (anchor x=" + anchor + ")");
+            }
+            else
+            {
+                _log.WriteLine("[turn] giving up this piece after 3 attempts; drop at live position unconfirmed");
+            }
             return true;
         }
 
