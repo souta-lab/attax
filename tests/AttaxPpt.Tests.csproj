@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test harness: compiles the adapter's platform-independent sources
+       (everything except Program.cs and ScpPad.cs) for net8.0 so the
+       recognition -> record -> plan -> execute pipeline can be verified
+       on Linux. LangVersion is pinned to 7.3 to prove the shared code
+       stays within what the net48 shipping target accepts. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>AttaxPpt.Tests</AssemblyName>
+    <RootNamespace>AttaxPpt.Tests</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\src\Memory.cs" Link="Memory.cs" />
+    <Compile Include="..\src\Profiles.cs" Link="Profiles.cs" />
+    <Compile Include="..\src\Snapshot.cs" Link="Snapshot.cs" />
+    <Compile Include="..\src\Decision.cs" Link="Decision.cs" />
+    <Compile Include="..\src\Planner.cs" Link="Planner.cs" />
+    <Compile Include="..\src\Pad.cs" Link="Pad.cs" />
+    <Compile Include="..\src\Executor.cs" Link="Executor.cs" />
+    <Compile Include="..\src\TurnLoop.cs" Link="TurnLoop.cs" />
+    <Compile Include="TestMain.cs" />
+  </ItemGroup>
+
+</Project>

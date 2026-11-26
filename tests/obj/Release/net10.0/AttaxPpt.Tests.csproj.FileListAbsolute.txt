@@ -1,0 +1,14 @@
+/home/hatch/workspace/attax-ppt/tests/bin/Release/net10.0/AttaxPpt.Tests
+/home/hatch/workspace/attax-ppt/tests/bin/Release/net10.0/AttaxPpt.Tests.deps.json
+/home/hatch/workspace/attax-ppt/tests/bin/Release/net10.0/AttaxPpt.Tests.runtimeconfig.json
+/home/hatch/workspace/attax-ppt/tests/bin/Release/net10.0/AttaxPpt.Tests.dll
+/home/hatch/workspace/attax-ppt/tests/bin/Release/net10.0/AttaxPpt.Tests.pdb
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.GeneratedMSBuildEditorConfig.editorconfig
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.AssemblyInfoInputs.cache
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.AssemblyInfo.cs
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.csproj.CoreCompileInputs.cache
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.dll
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/refint/AttaxPpt.Tests.dll
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.pdb
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/AttaxPpt.Tests.genruntimeconfig.cache
+/home/hatch/workspace/attax-ppt/tests/obj/Release/net10.0/ref/AttaxPpt.Tests.dll
