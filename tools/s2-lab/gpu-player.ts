@@ -67,7 +67,7 @@ const PERSISTENT_DIR = path.join(REPO_ROOT, "persistent");
 
 /** sha256 of the pinned PC-lineage evaluation tables (gpu/README.md). */
 export const PINNED_TABLES_SHA256 =
-  "07b87df1819985e8c49ee09b826d7906b089711296722c3a6924578e0f95f5e9";
+  "bf72aa5636c0983d0f2826ddcb1cb5a14d73f28eca8d46d132972a9edf666c30";
 
 /** The fixed environment the step-26 host configuration is gated under. */
 const SERVE_ENV = {
@@ -588,6 +588,7 @@ function collectWeightDivergences(actual: Weights, out: string[]): void {
   check("attack", actual.attack, DEFAULT_WEIGHTS.attack);
   check("conversion", actual.conversion, DEFAULT_WEIGHTS.conversion);
   check("b2bBreak", actual.b2bBreak, DEFAULT_WEIGHTS.b2bBreak);
+  check("b2bState", actual.b2bState, DEFAULT_WEIGHTS.b2bState);
   check("wastedT", actual.wastedT, DEFAULT_WEIGHTS.wastedT);
   check("discount", actual.discount, DEFAULT_WEIGHTS.discount);
   const adoptKeys = new Set([
