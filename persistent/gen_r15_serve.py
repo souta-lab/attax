@@ -681,7 +681,7 @@ void stageS1b(uint ply, uint nPlies) {
         float acc = sReward + sScale * (rw - tabf(170) * float(danger));
 
         float phiEx = (!isGL && tabf(177) != 0.0) ? stock_phi(dchain, combo, pending, feat_maxh, tslot, wellDepth, sMult) : 0.0;
-        float b2bState = (!isGL && tabf(171) != 0.0 && dchain >= 1) ? tabf(171) : 0.0;
+        float b2bState = (!isGL && tabf(171) != 0.0 && dchain >= 3) ? tabf(171) : 0.0;
         float dot = float(feat_maxh) * tabf(145) + float(danger) * tabf(146)
             + float(holes) * tabf(147) + float(holeCover) * tabf(148)
             + float(holeRows) * tabf(149) + float(bump) * tabf(150)
