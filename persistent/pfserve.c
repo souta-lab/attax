@@ -8,7 +8,8 @@
 //
 // Env:
 //   ATTAX_GPU_PROFILE=s2|guideline  (default s2; guideline sets flags |= 2)
-//   ATTAX_GPU_G=<multiples of 12>   (default 96)
+//   ATTAX_GPU_G=<multiples of 12>   (default 96; workgroup count, NOT beam width)
+//   ATTAX_GPU_WIDTH=96|192          (default 96; beam width, PCU width word)
 //   ATTAX_GPU=<device substring>    (default "RX 6400")
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -53,6 +54,21 @@ static uint8_t *slurp(const char *path, size_t *len) {
     uint8_t *b = malloc(n ? (size_t)n : 1);
     if (n && fread(b, 1, (size_t)n, f) != (size_t)n) exit(1);
     fclose(f); *len = (size_t)n; return b;
+}
+
+
+// q-attax-0120: beam width via ATTAX_GPU_WIDTH (default 96; the shader's
+// PCU width word). Only the registered widths 96/192 are accepted; any
+// other value is a startup error. This is NOT ATTAX_GPU_G (workgroups).
+static uint32_t attax_gpu_width(void) {
+    const char *w = getenv("ATTAX_GPU_WIDTH");
+    if (!w) return 96u;
+    uint32_t v = (uint32_t)atoi(w);
+    if (v != 96u && v != 192u) {
+        fprintf(stderr, "ATTAX_GPU_WIDTH must be 96 or 192 (registered widths), got \"%s\"\n", w);
+        exit(1);
+    }
+    return v;
 }
 
 static int g_profile_guideline = 0;
@@ -178,7 +194,7 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
     }
     VkDescriptorSetLayoutCreateInfo lci = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 19, bd };
     VkDescriptorSetLayout dsl; CK(vkCreateDescriptorSetLayout(dev, &lci, NULL, &dsl));
-    VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
+    VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 20 };
     VkPipelineLayoutCreateInfo plci = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &dsl, 1, &pcr };
     CK(vkCreatePipelineLayout(dev, &plci, NULL, &lay));
     VkDescriptorPoolSize dps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 19 };
@@ -233,8 +249,8 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
     vkCmdResetQueryPool(cb, qpool, 0, 2);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, kpipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, lay, 0, 1, &dset, 0, NULL);
-    uint32_t pcw[4] = { G, G / 12, flags, 200000 };
-    vkCmdPushConstants(cb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pcw);
+    uint32_t pcw[5] = { G, G / 12, flags, 200000, attax_gpu_width() };
+    vkCmdPushConstants(cb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 20, pcw);
     vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qpool, 0);
     vkCmdDispatch(cb, G, 1, 1);
     vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qpool, 1);

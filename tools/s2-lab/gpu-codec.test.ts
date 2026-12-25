@@ -516,8 +516,8 @@ describe("gpu decider: config-O refusal", () => {
   test("divergences are listed: width, weights, stock params, solvency", async () => {
     clearEnv();
     process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
-    await expect(createGpuAttaxDecider(tempProfile({ width: 48 }))).rejects.toThrow(
-      "beam width is 48",
+    await expect(createGpuAttaxDecider(tempProfile({ width: 128 }))).rejects.toThrow(
+      "beam width is 128",
     );
     await expect(createGpuAttaxDecider(tempProfile({ attack: 91 }))).rejects.toThrow(
       "weights.attack is 91",
@@ -527,5 +527,13 @@ describe("gpu decider: config-O refusal", () => {
     ).rejects.toThrow("stock Φ is {scale 1, betaB 0.25, betaR 0.5}");
     process.env.ATTAX_S2_SOLVENCY = "1";
     await expect(createGpuAttaxDecider()).rejects.toThrow("solvency is ON");
+  });
+
+  test("registered width 192 is accepted (q-attax-0120)", async () => {
+    clearEnv();
+    process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
+    const decider = await createGpuAttaxDecider(tempProfile({ width: 192 }));
+    expect(decider).toBeDefined();
+    decider.close();
   });
 });

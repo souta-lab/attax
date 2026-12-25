@@ -211,9 +211,16 @@ function basicServeSpec(runner: string, tables: string): ServeSpec {
   return { form: "basic", runner, args, env: SERVE_ENV, tables };
 }
 
+// Beam width the persistent decider was constructed with (profile width,
+// default 96). Set by createPersistentGpuAttaxDecider before the shared
+// server is first started; the host receives it as ATTAX_GPU_WIDTH,
+// which is distinct from ATTAX_GPU_G (workgroup count).
+let persistentWidth = 96;
+
 function persistentServeSpec(runner: string, tables: string): ServeSpec {
   // Host usage: pfserve serve <pfl_r15_serve.spv> <tables.bin> [G] [device]
-  // G stays at the host's default 96 — config O's fixed beam width.
+  // G stays at the host's default 96 (workgroups); the beam width goes
+  // to the host as ATTAX_GPU_WIDTH (registered widths 96/192).
   const args = ["serve", persistentShaderPath(), tables];
   const device = process.env.ATTAX_GPU_DEVICE;
   if (device) args.push(device);
@@ -221,7 +228,7 @@ function persistentServeSpec(runner: string, tables: string): ServeSpec {
     form: "persistent",
     runner,
     args,
-    env: PERSISTENT_ENV,
+    env: { ...PERSISTENT_ENV, ATTAX_GPU_WIDTH: String(persistentWidth) },
     tables,
     expectStderr: /profile: s2 \(persistent r15\)/,
   };
@@ -686,7 +693,8 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights;
   if (garbageScenarios !== undefined) {
     problems.push("garbage scenarios are set — the GPU engine takes the referee's due rows only");
   }
-  if (width !== 96) problems.push(`beam width is ${width} — the GPU engine is fixed at 96`);
+  if (width !== 96 && width !== 192)
+    problems.push(`beam width is ${width} — the GPU engine implements only the registered widths 96/192`);
   if (problems.length > 0) {
     throw new Error(
       `GPU engine implements exactly config O and nothing else; this lab ` +
@@ -770,8 +778,10 @@ export async function createDefaultGpuDecider(): Promise<GpuDecider> {
  */
 export async function createPersistentGpuAttaxDecider(profilePath?: string): Promise<GpuDecider> {
   // Validation only: the compact result builder needs no weights (the
-  // block carries no feature breakdown to weight).
+  // block carries no feature breakdown to weight). The resolved width
+  // is forwarded to the host via persistentServeSpec's ATTAX_GPU_WIDTH.
   const { width } = await resolveConfigO(profilePath);
+  persistentWidth = width;
 
   const decideAsync = async (
     input: SearchInput,
