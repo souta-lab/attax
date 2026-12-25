@@ -87,7 +87,7 @@ export const DEFAULT_WEIGHTS: Weights = {
   b2bBreak: -90,
   wastedT: -50,
   discount: 0.97,
-  b2bState: 90,
+  b2bState: 0,
   tSlotChain0: 0,
   tSlotChain1: 0,
   tSlotChain2: 0,
