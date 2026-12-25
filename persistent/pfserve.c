@@ -29,7 +29,7 @@
 #define DC_MAGIC  0x4D344443u
 #define RS_MAGIC  0x4D345253u
 #define DEC_WORDS 108u
-#define STATE_WORDS 524288u
+#define STATE_WORDS 770048u
 #define OUT_WORDS   4096u
 
 static double now_s(void) {
@@ -210,19 +210,19 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
         { bdummy.buf, 0, VK_WHOLE_SIZE },
         { bdummy.buf, 0, VK_WHOLE_SIZE },
         { btab.buf, 0, VK_WHOLE_SIZE },
-        { bstate.buf, 262144ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 327680ull * 4, VK_WHOLE_SIZE },
         { bstate.buf, 0, VK_WHOLE_SIZE },
         { bout.buf, 0, VK_WHOLE_SIZE },
         { bdummy.buf, 0, VK_WHOLE_SIZE },
         { bdummy.buf, 0, VK_WHOLE_SIZE },
         { bdummy.buf, 0, VK_WHOLE_SIZE },
-        { bstate.buf, 188608ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 254144ull * 4, VK_WHOLE_SIZE },
         { bstate.buf, 0, VK_WHOLE_SIZE },
-        { bstate.buf, 32768ull * 4, VK_WHOLE_SIZE },
-        { bstate.buf, 188480ull * 4, VK_WHOLE_SIZE },
-        { bstate.buf, 188544ull * 4, VK_WHOLE_SIZE },
-        { bstate.buf, 147456ull * 4, VK_WHOLE_SIZE },
-        { bstate.buf, 262144ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 65536ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 254016ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 254080ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 212992ull * 4, VK_WHOLE_SIZE },
+        { bstate.buf, 327680ull * 4, VK_WHOLE_SIZE },
     };
     VkWriteDescriptorSet wr[19];
     for (int i = 0; i < 19; i++) {

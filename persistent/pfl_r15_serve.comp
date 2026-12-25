@@ -65,21 +65,21 @@ layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin;
 
 // ---- state buffer word offsets (all multiples of 64) ----
 #define TABFP   0u
-#define TABORD  32768u
-#define TABMETA 65536u
-#define SLOTOF  98304u
-#define EVALCH  106496u
-#define REPSGEN 114688u
-#define REPSORD 122880u
-#define PREFIXB 139264u
-#define CHUNKB  147456u
-#define EVLIST  155648u
-#define EVORD   172032u
-#define STATS   188416u
-#define MMU_OFF 188480u
-#define MMV_OFF 188544u
-#define SURVCNT_OFF 188608u
-#define SELB    196608u
+#define TABORD  65536u
+#define TABMETA 131072u
+#define SLOTOF  163840u
+#define EVALCH  172032u
+#define REPSGEN 180224u
+#define REPSORD 188416u
+#define PREFIXB 204800u
+#define CHUNKB  212992u
+#define EVLIST  221184u
+#define EVORD   237568u
+#define STATS   253952u
+#define MMU_OFF 254016u
+#define MMV_OFF 254080u
+#define SURVCNT_OFF 254144u
+#define SELB    259072u
 // STATS fields
 #define ST_NREPS 0u
 #define ST_PFXSZ 1u
@@ -123,15 +123,15 @@ layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin;
 #define PB_CAND2  (EVORD + 6144u)
 #define ST_NTOUCH 41u
 #define ST_CLEAN  42u
-#define TOUCHED   188800u
-#define BEAM_A    189440u
-#define BEAM_B    190976u
-#define ROOT_INFO 192512u
-#define ROOT_BEST_U64 81920u
-#define BEAM_BEST_U64 82176u
-#define CHILD_ST    262144u
-#define CHILD_PLC   458752u
-#define CHILD_VBITS 471040u
+#define TOUCHED   254336u
+#define BEAM_A    254976u
+#define BEAM_B    256512u
+#define ROOT_INFO 258048u
+#define ROOT_BEST_U64 114688u
+#define BEAM_BEST_U64 114944u
+#define CHILD_ST    327680u
+#define CHILD_PLC   720896u
+#define CHILD_VBITS 745472u
 // STATS live search fields
 #define ST_NI        18u
 #define ST_NCH       19u
@@ -257,7 +257,7 @@ uint plyNch(uint ply)  { return uni.u[16u + ply * 8u + 3u]; }
 void resetScratchFull() {
   uint tid = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
   uint tt = g_nwg * 64u;
-  for (uint i = tid; i < 16384u; i += tt) {
+  for (uint i = tid; i < 32768u; i += tt) {
     tabfp.v[i] = EMPTY64;
     tabord.v[i] = 0ul;
   }
@@ -2188,7 +2188,7 @@ void bpxMainBP(uint instLocal) {
             if (isGL && kind != 2) srs = 0u;
             if (pos < 64u) {
                 uint r_plc = uint(rr) | (uint(xx & 0xFF) << 4) | (uint(yy & 0xFF) << 12) | (srs << 20);
-                state.u[CHILD_PLC + baseOff + pos] = r_plc | (instLocal << 24);
+                state.u[CHILD_PLC + baseOff + pos] = r_plc;
             }
             pos++;
         }
@@ -2227,7 +2227,19 @@ void stageS1b(uint ply, uint nPlies) {
     uint p2 = wg64ExclusiveAdd(c2);
     uint tot2 = wg64Add(c2);
     pool[128u + lane] = tot0 + tot1 + p2;
-    uint nch = tot0 + tot1 + tot2;
+    uint c3 = (lane + 192u < ni) ? state.u[REPSGEN + 256u + lane + 192u] : 0u;
+    uint p3 = wg64ExclusiveAdd(c3);
+    uint tot3 = wg64Add(c3);
+    pool[192u + lane] = tot0 + tot1 + tot2 + p3;
+    uint c4 = (lane + 256u < ni) ? state.u[REPSGEN + 256u + lane + 256u] : 0u;
+    uint p4 = wg64ExclusiveAdd(c4);
+    uint tot4 = wg64Add(c4);
+    pool[256u + lane] = tot0 + tot1 + tot2 + tot3 + p4;
+    uint c5 = (lane + 320u < ni) ? state.u[REPSGEN + 256u + lane + 320u] : 0u;
+    uint p5 = wg64ExclusiveAdd(c5);
+    uint tot5 = wg64Add(c5);
+    pool[320u + lane] = tot0 + tot1 + tot2 + tot3 + tot4 + p5;
+    uint nch = tot0 + tot1 + tot2 + tot3 + tot4 + tot5;
     if (lane == 0u) {
         pool[ni] = nch;
         if (gl_WorkGroupID.x == 0u) {
@@ -2566,8 +2578,8 @@ void stageS1b(uint ply, uint nPlies) {
 
         uint64_t packed = (uint64_t(vord32) << 32) | uint64_t(0xFFFFFFFFu - coff);
         uint64_t fp = hh;
-        uint slot = uint(sm64(fp)) & 16383u;
-        for (uint it = 0u; it <= 16383u; it++) {
+        uint slot = uint(sm64(fp)) & 32767u;
+        for (uint it = 0u; it <= 32767u; it++) {
             uint64_t cur = atomicCompSwap(tabfp.v[slot], EMPTY64, fp);
             if (cur == EMPTY64) {
                 uint ts = atomicAdd(state.u[STATS + ST_NTOUCH], 1u);
@@ -2579,7 +2591,7 @@ void stageS1b(uint ply, uint nPlies) {
                 if (packed > tabord.v[slot]) atomicMax(tabord.v[slot], packed);
                 break;
             }
-            slot = (slot + 1u) & 16383u;
+            slot = (slot + 1u) & 32767u;
         }
     }
 }
@@ -2592,7 +2604,7 @@ void stageS1b(uint ply, uint nPlies) {
 // 1024/256-lane ones, and LDS key staging dropped (keys read from
 // the global ord caches; the kept arrays alias BPX's shared, which
 // is dead by S3). Semantics follow the originals line for line.
-#define PFXIDX 188800u
+#define PFXIDX 254336u
 shared uint h_nAlive, h_nReps, h_nSel, h_nEval, h_rounds, h_nSurv;
 
 
@@ -2702,7 +2714,7 @@ void bitonic256_4w(inout uint kA, inout uint oA, inout uint kB, inout uint oB,
   bt4One(kA, oA, 0u, 64u, 2u); bt4One(kB, oB, 64u, 64u, 2u); bt4One(kC, oC, 128u, 64u, 2u); bt4One(kD, oD, 192u, 64u, 2u);
   bt4One(kA, oA, 0u, 64u, 1u); bt4One(kB, oB, 64u, 64u, 1u); bt4One(kC, oC, 128u, 64u, 1u); bt4One(kD, oD, 192u, 64u, 1u);
   // K = 128: j=64 register exchange (A<->B, C<->D), j=32 via pool, then shuffles
-  bt4Xchg(kA, oA, kB, oB); bt4Xchg(kC, oC, kD, oD);
+  bt4Xchg(kA, oA, kB, oB); bt4Xchg(kD, oD, kC, oC);
   bt4PoolOne(kA, oA, 0u, 128u); bt4PoolOne(kB, oB, 64u, 128u); bt4PoolOne(kC, oC, 128u, 128u); bt4PoolOne(kD, oD, 192u, 128u);
   bt4One(kA, oA, 0u, 128u, 16u); bt4One(kB, oB, 64u, 128u, 16u); bt4One(kC, oC, 128u, 128u, 16u); bt4One(kD, oD, 192u, 128u, 16u);
   bt4One(kA, oA, 0u, 128u, 8u); bt4One(kB, oB, 64u, 128u, 8u); bt4One(kC, oC, 128u, 128u, 8u); bt4One(kD, oD, 192u, 128u, 8u);

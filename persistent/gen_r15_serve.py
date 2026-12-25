@@ -1369,6 +1369,132 @@ void main() {
 """
     s = replace_once(s, old_tail, new_tail, "tail")
 
+    # 9. q-attax-0122: fix the 5 defects found by qp-attax0119-0052 RESULT sec.4
+    # and re-layout the state buffer for width=192 / totalInst<=384.
+    # (1) bitonic256_4w K=128 stage: the C/D pair must be exchanged in
+    #     descending order (second half is descending), i.e.
+    #     bt4Xchg(kD, oD, kC, oC), not bt4Xchg(kC, oC, kD, oD).
+    s = replace_once(
+        s,
+        "bt4Xchg(kA, oA, kB, oB); bt4Xchg(kC, oC, kD, oD);\n"
+        "  bt4PoolOne(kA, oA, 0u, 128u);",
+        "bt4Xchg(kA, oA, kB, oB); bt4Xchg(kD, oD, kC, oC);\n"
+        "  bt4PoolOne(kA, oA, 0u, 128u);",
+        "bt4_k128_dir",
+    )
+    # (2)+(3)+(5) State layout v2 (all offsets in 32-bit words):
+    #   TABFP  0      65536 words = 32768 u64 slots (was 16384: at width 192
+    #                 a ply can touch up to 24576 unique children, so the
+    #                 16384-slot dedupe table saturates; load <= 75% now)
+    #   TABORD 65536  65536 words = 32768 u64 slots
+    #   TABMETA 131072 32768 words (>= max touches 24576)
+    #   ... all pre-child regions shifted by +65536 ...
+    #   SELB   259072 256 words, dedicated: no longer aliases the
+    #                 ROOT_BEST/BEAM_BEST u64 area (old 196608 collided).
+    #   ROOT_BEST/BEAM_BEST u64 indices re-based onto the free alias gap
+    #                 294912..295936 (tabord base is now 65536 words).
+    #   CHILD_ST  327680 393216 words = 24576 children x 16 words
+    #                 (hard bound: totalInst<=384 x <=64 children/inst)
+    #   CHILD_PLC 720896 24576 words = 384 inst x 64
+    #   CHILD_VBITS 745472 24576 words
+    #   STATE_WORDS (host) = 770048.
+    old_layout = """#define TABFP   0u
+#define TABORD  32768u
+#define TABMETA 65536u
+#define SLOTOF  98304u
+#define EVALCH  106496u
+#define REPSGEN 114688u
+#define REPSORD 122880u
+#define PREFIXB 139264u
+#define CHUNKB  147456u
+#define EVLIST  155648u
+#define EVORD   172032u
+#define STATS   188416u
+#define MMU_OFF 188480u
+#define MMV_OFF 188544u
+#define SURVCNT_OFF 188608u
+#define SELB    196608u"""
+    new_layout = """#define TABFP   0u
+#define TABORD  65536u
+#define TABMETA 131072u
+#define SLOTOF  163840u
+#define EVALCH  172032u
+#define REPSGEN 180224u
+#define REPSORD 188416u
+#define PREFIXB 204800u
+#define CHUNKB  212992u
+#define EVLIST  221184u
+#define EVORD   237568u
+#define STATS   253952u
+#define MMU_OFF 254016u
+#define MMV_OFF 254080u
+#define SURVCNT_OFF 254144u
+#define SELB    259072u"""
+    s = replace_once(s, old_layout, new_layout, "layout_v2")
+    s = replace_once(s, "#define TOUCHED   188800u", "#define TOUCHED   254336u", "touched_v2")
+    s = replace_once(s, "#define PFXIDX 188800u", "#define PFXIDX 254336u", "pfxidx_v2")
+    s = replace_once(s, "#define BEAM_A    189440u", "#define BEAM_A    254976u", "beam_a_v2")
+    s = replace_once(s, "#define BEAM_B    190976u", "#define BEAM_B    256512u", "beam_b_v2")
+    s = replace_once(s, "#define ROOT_INFO 192512u", "#define ROOT_INFO 258048u", "root_info_v2")
+    s = replace_once(s, "#define ROOT_BEST_U64 81920u", "#define ROOT_BEST_U64 114688u", "root_best_v2")
+    s = replace_once(s, "#define BEAM_BEST_U64 82176u", "#define BEAM_BEST_U64 114944u", "beam_best_v2")
+    s = replace_once(s, "#define CHILD_ST    262144u", "#define CHILD_ST    327680u", "child_st_v2")
+    s = replace_once(s, "#define CHILD_PLC   458752u", "#define CHILD_PLC   720896u", "child_plc_v2")
+    s = replace_once(s, "#define CHILD_VBITS 471040u", "#define CHILD_VBITS 745472u", "child_vbits_v2")
+    # (5) dedupe tables 16384 -> 32768 slots: reset range, hash mask, probe cap.
+    s = replace_once(
+        s,
+        "for (uint i = tid; i < 16384u; i += tt) {",
+        "for (uint i = tid; i < 32768u; i += tt) {",
+        "tab_reset_v2",
+    )
+    for old_h, new_h, cnt in (
+        ("& 16383u", "& 32767u", 2),
+        ("it <= 16383u", "it <= 32767u", 1),
+    ):
+        if s.count(old_h) != cnt:
+            sys.exit(f"ERROR [tab_hash_v2]: expected {cnt} of {old_h!r}, found {s.count(old_h)}")
+        s = s.replace(old_h, new_h)
+    # (4) CHILD_PLC packing: instLocal<<24 wraps for instLocal>=256 and
+    #     corrupts the packed word's high byte; the only reader masks the
+    #     word with 0x00FFFFFF and re-derives instLocal by binary search,
+    #     so the (now redundant) high-byte field is dropped entirely.
+    s = replace_once(
+        s,
+        "state.u[CHILD_PLC + baseOff + pos] = r_plc | (instLocal << 24);",
+        "state.u[CHILD_PLC + baseOff + pos] = r_plc;",
+        "child_plc_pack_v2",
+    )
+    # (3b) stageS1b prefix sum: 3 chunks covered ni<=192 only; totalInst can
+    #      reach 384 at width 192, so extend to 6 chunks (pool[448] fits
+    #      pool[0..384]).
+    s = replace_once(
+        s,
+        """    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 256u + lane + 128u] : 0u;
+    uint p2 = wg64ExclusiveAdd(c2);
+    uint tot2 = wg64Add(c2);
+    pool[128u + lane] = tot0 + tot1 + p2;
+    uint nch = tot0 + tot1 + tot2;""",
+        """    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 256u + lane + 128u] : 0u;
+    uint p2 = wg64ExclusiveAdd(c2);
+    uint tot2 = wg64Add(c2);
+    pool[128u + lane] = tot0 + tot1 + p2;
+    uint c3 = (lane + 192u < ni) ? state.u[REPSGEN + 256u + lane + 192u] : 0u;
+    uint p3 = wg64ExclusiveAdd(c3);
+    uint tot3 = wg64Add(c3);
+    pool[192u + lane] = tot0 + tot1 + tot2 + p3;
+    uint c4 = (lane + 256u < ni) ? state.u[REPSGEN + 256u + lane + 256u] : 0u;
+    uint p4 = wg64ExclusiveAdd(c4);
+    uint tot4 = wg64Add(c4);
+    pool[256u + lane] = tot0 + tot1 + tot2 + tot3 + p4;
+    uint c5 = (lane + 320u < ni) ? state.u[REPSGEN + 256u + lane + 320u] : 0u;
+    uint p5 = wg64ExclusiveAdd(c5);
+    uint tot5 = wg64Add(c5);
+    pool[320u + lane] = tot0 + tot1 + tot2 + tot3 + tot4 + p5;
+    uint nch = tot0 + tot1 + tot2 + tot3 + tot4 + tot5;""",
+        "s1b_prefix6",
+    )
+
     out = s.encode("utf-8")
     open(DST, "wb").write(out)
     print(f"wrote {DST} ({len(out)} bytes, sha256={hashlib.sha256(out).hexdigest()})")
