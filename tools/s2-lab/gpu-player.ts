@@ -604,6 +604,8 @@ function collectWeightDivergences(actual: Weights, out: string[]): void {
 }
 
 export interface GpuDecider {
+  /** Resolved beam width from resolveConfigO (profile.width ?? BOT_DEFAULTS.width). */
+  readonly width: number;
   decide: (input: SearchInput, options: DeciderOptions) => SearchResult | null;
   decideAsync: (input: SearchInput, options: DeciderOptions) => Promise<SearchResult | null>;
   close: () => void;
@@ -618,7 +620,7 @@ export interface GpuDecider {
  * form implements anything else. The refusal text is shared verbatim:
  * a configuration the basic form refuses is refused here too, in full.
  */
-async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights }> {
+async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights; width: number }> {
   const profile = await loadProfile(profilePath);
   const weights = profile.weights;
   const mechanisms = profile.mechanisms;
@@ -694,7 +696,7 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights 
         `approximate it.`,
     );
   }
-  return { weights };
+  return { weights, width };
 }
 
 /**
@@ -702,7 +704,7 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights 
  * every lab configuration that does not resolve to config O.
  */
 export async function createGpuAttaxDecider(profilePath?: string): Promise<GpuDecider> {
-  const { weights } = await resolveConfigO(profilePath);
+  const { weights, width } = await resolveConfigO(profilePath);
 
   const decideAsync = async (
     input: SearchInput,
@@ -736,6 +738,7 @@ export async function createGpuAttaxDecider(profilePath?: string): Promise<GpuDe
   };
 
   return {
+    width,
     decide: () => {
       throw new Error("GPU decider is async-only (the engine is a serve process); use decideAsync");
     },
@@ -768,7 +771,7 @@ export async function createDefaultGpuDecider(): Promise<GpuDecider> {
 export async function createPersistentGpuAttaxDecider(profilePath?: string): Promise<GpuDecider> {
   // Validation only: the compact result builder needs no weights (the
   // block carries no feature breakdown to weight).
-  await resolveConfigO(profilePath);
+  const { width } = await resolveConfigO(profilePath);
 
   const decideAsync = async (
     input: SearchInput,
@@ -799,6 +802,7 @@ export async function createPersistentGpuAttaxDecider(profilePath?: string): Pro
   };
 
   return {
+    width,
     decide: () => {
       throw new Error(
         "persistent GPU decider is async-only (the engine is a serve process); use decideAsync",
