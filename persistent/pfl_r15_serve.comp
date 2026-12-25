@@ -2194,7 +2194,7 @@ void bpxMainBP(uint instLocal) {
         }
         if (gl_SubgroupSize < 64u) barrier();
     }
-    if (lane == 0u) state.u[REPSGEN + 256u + instLocal] = sNChild;
+    if (lane == 0u) state.u[REPSGEN + 512u + instLocal] = sNChild;
 }
 
 // ---- Helper: atomic update of root_best (64-bit packed: (vord32 << 32) | (depth << 16)) ----
@@ -2215,27 +2215,27 @@ void stageS1b(uint ply, uint nPlies) {
     uint ni = state.u[STATS + ST_NI];
     uint lane = gl_LocalInvocationIndex;
     // Parallel 3-chunk prefix sum over sNChild[0..ni-1] into pool[0..ni] (zero serial loop!)
-    uint c0 = (lane < ni) ? state.u[REPSGEN + 256u + lane] : 0u;
+    uint c0 = (lane < ni) ? state.u[REPSGEN + 512u + lane] : 0u;
     uint p0 = wg64ExclusiveAdd(c0);
     uint tot0 = wg64Add(c0);
     pool[lane] = p0;
-    uint c1 = (lane + 64u < ni) ? state.u[REPSGEN + 256u + lane + 64u] : 0u;
+    uint c1 = (lane + 64u < ni) ? state.u[REPSGEN + 512u + lane + 64u] : 0u;
     uint p1 = wg64ExclusiveAdd(c1);
     uint tot1 = wg64Add(c1);
     pool[64u + lane] = tot0 + p1;
-    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 256u + lane + 128u] : 0u;
+    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 512u + lane + 128u] : 0u;
     uint p2 = wg64ExclusiveAdd(c2);
     uint tot2 = wg64Add(c2);
     pool[128u + lane] = tot0 + tot1 + p2;
-    uint c3 = (lane + 192u < ni) ? state.u[REPSGEN + 256u + lane + 192u] : 0u;
+    uint c3 = (lane + 192u < ni) ? state.u[REPSGEN + 512u + lane + 192u] : 0u;
     uint p3 = wg64ExclusiveAdd(c3);
     uint tot3 = wg64Add(c3);
     pool[192u + lane] = tot0 + tot1 + tot2 + p3;
-    uint c4 = (lane + 256u < ni) ? state.u[REPSGEN + 256u + lane + 256u] : 0u;
+    uint c4 = (lane + 256u < ni) ? state.u[REPSGEN + 512u + lane + 256u] : 0u;
     uint p4 = wg64ExclusiveAdd(c4);
     uint tot4 = wg64Add(c4);
     pool[256u + lane] = tot0 + tot1 + tot2 + tot3 + p4;
-    uint c5 = (lane + 320u < ni) ? state.u[REPSGEN + 256u + lane + 320u] : 0u;
+    uint c5 = (lane + 320u < ni) ? state.u[REPSGEN + 512u + lane + 320u] : 0u;
     uint p5 = wg64ExclusiveAdd(c5);
     uint tot5 = wg64Add(c5);
     pool[320u + lane] = tot0 + tot1 + tot2 + tot3 + tot4 + p5;

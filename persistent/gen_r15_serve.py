@@ -1494,6 +1494,24 @@ void main() {
     uint nch = tot0 + tot1 + tot2 + tot3 + tot4 + tot5;""",
         "s1b_prefix6",
     )
+    # (4) q-attax-0125: REPSGEN root_id / sNChild array collision at width
+    #     192. matStage writes per-instance root ids at REPSGEN + instLocal
+    #     (instLocal < totalInst <= 384 at width 192), while stageS1 writes
+    #     per-instance child counts at REPSGEN + 256 + instLocal and
+    #     stageS1b reads both in the same ply. Once totalInst > 256, the
+    #     sNChild writes clobber root_id[256..384) before stageS1b reads
+    #     them, so children of instances >= 256 are credited to a child
+    #     count (0..64) instead of their root move. Records whose only
+    #     surviving lineage passed through instance >= 256 then report
+    #     every root at depth 0 (status=1): w192 run records 54/101/177
+    #     (3 non-ok/180, bench 9 non-ok/540) in q-attax-0122's pregate.
+    #     At width 96 totalInst <= 192 < 256, so the collision never fired.
+    #     Move the sNChild array to REPSGEN + 512 (root_id [0..384),
+    #     sNChild [512..896); the REPSGEN region is 8192 words).
+    n_occ = s.count("REPSGEN + 256u")
+    if n_occ != 7:
+        sys.exit(f"ERROR [repsgen_nchild_offset]: expected 7 occurrences, found {n_occ}")
+    s = s.replace("REPSGEN + 256u", "REPSGEN + 512u")
 
     out = s.encode("utf-8")
     open(DST, "wb").write(out)
