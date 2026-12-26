@@ -1,4 +1,4 @@
-# SPEC — Hoiko `SearchAI` control flow + data model (from `Hoiko.all.cs`)
+# SPEC: Hoiko `SearchAI` control flow + data model (from `Hoiko.all.cs`)
 
 Status: reconstructed from the decompiled .NET/C++-CLI assembly (`/tmp/opencode/re/Hoiko.all.cs`, 28170 lines).
 Cross-checked against the older/simplified C++ source (`/home/s0u7a/hoiko-src/`) and the current TS port
@@ -9,7 +9,7 @@ All line numbers refer to `Hoiko.all.cs` unless prefixed `src:` (C++).
 
 ---
 
-## 0. TL;DR — the five facts that explain the port's solo self-destruct
+## 0. TL;DR: the five facts that explain the port's solo self-destruct
 
 1. **Final selection is by RAW accumulated `score` at Node+308.** The binary has **no `CorrectScore` /
    `pcScore` / `EvalPrePcBoard` correction** (grep: zero hits for `CorrectScore`; `MaxElement` 15746
@@ -91,7 +91,7 @@ No `parentIndex` exists in the binary. `Node.Cmp` (inlined in `partial_sort` 162
 Derived: board `stackHeight` = GamePack+224 = RootNode+344; `fallingMino.m` = GamePack+44;
 `commands.moveDelay` = GamePack+280.
 
-### 1.5 `NextMino` (size 120) — see §4
+### 1.5 `NextMino` (size 120): see §4
 
 | Off | Field |
 |---|---|
@@ -121,7 +121,7 @@ the binary encodes it inside `mino[i].lastSrs` (see §11.1).
 
 ## 2. Initialization
 
-### 2.1 `ConfigAI.ReadConfig` (7293) — value parsing + clamps
+### 2.1 `ConfigAI.ReadConfig` (7293): value parsing + clamps
 
 Reads `config.dll` (comma text, 16 rows expected). Row → field with clamp:
 
@@ -151,7 +151,7 @@ the file present, so the table above wins).
 `ConfigAI.UseTDOpeners()` (8011) = `viewNext>=5 && useHold && useTDOpeners`. **With viewNext=2 this is
 always false**, so `TemplateAI`/`OpSearch` is disabled and plain `Search` runs.
 
-### 2.2 `SearchAI.ReadConfig` (15581) — search globals
+### 2.2 `SearchAI.ReadConfig` (15581): search globals
 
 ```
 ExpandAI.ReadConfig(); EvaluateAI.ReadConfig();
@@ -182,7 +182,7 @@ For config `beamSize=50, threadCount=1`:
 
 ---
 
-## 3. `SearchAI.Search` — exact reconstruction (15619–15744)
+## 3. `SearchAI.Search`: exact reconstruction (15619–15744)
 
 `tree` = fixed arena: `gen(d) = tree + (d-1)*1500*328` (stride 1500 nodes, 492000 bytes). 1500 is
 `maxBeamSizeLimit`-scale upper bound; the arena holds 115 generations (`56580000 = 328*1500*115`).
@@ -242,7 +242,7 @@ Notes the port must honor:
 - On the very first iteration `nextBeam = C1` ⇒ **all gen-1 children are expanded into gen 2**
   (they are only capped *after* that expansion, for the depth-3 parent set).
 
-### 3.1 `MultiEvaluator.Evaluate` (15471) — where path accumulation happens
+### 3.1 `MultiEvaluator.Evaluate` (15471): where path accumulation happens
 
 For each child index `i` from `parent.childCount-1` downto 0 (note the reverse order, because it
 decrements the buffer pointer):
@@ -265,7 +265,7 @@ So the accumulations are:
 ### 4.1 The bag and `m[28]`
 
 `Bag.Pick` (inlined at 6536 / 6645) is a deterministic 7-cycle in the order
-`Z(6), S(5), T(4), O(3), J(1), L(2), I(0)` — i.e. the values of `bag.remains` map
+`Z(6), S(5), T(4), O(3), J(1), L(2), I(0)`: i.e. the values of `bag.remains` map
 `6→Z, 5→S, 4→T, 3→O, 2→J, 1→L, 0→I`; anything else → `None(7)`. `bag.remains` starts at 6, is
 decremented after each pick, and **resets to 6 when it goes below 0** (6547–6549, 6656–6658).
 
@@ -305,7 +305,7 @@ offsets `0..3` are trusted. There is **no `IsVisibleNext`** and **no stored `pre
 in the binary (grep confirms). The C++ src represents the same idea with
 `predictRemains = remainder(viewNext)` (=5 for n=2), `predictRange = predictRemains+viewNext` (=7),
 `visibleRange = viewNext (+1 if predictRemains==1)` (=2); `NextIterator::IsTrustNext/IsVisibleNext`
-(src TetrizAI_Common.cpp 205–231). Those fields are **absent from the binary** — implement `trustEnd`
+(src TetrizAI_Common.cpp 205–231). Those fields are **absent from the binary**: implement `trustEnd`
 + `IsTrustNext` instead.
 
 `ShiftNext` (6635) (used when a piece is consumed outside the search, e.g. hold): `m[i]=m[i+1]` for
@@ -330,7 +330,7 @@ not by `ShiftNext`.
 
 ---
 
-## 5. `WriteResult` (15774) — first-move reconstruction
+## 5. `WriteResult` (15774): first-move reconstruction
 
 Reads `resultNode` (a node in generation `depth`) and walks `parentNode` (+320) up to generation 1:
 
@@ -392,7 +392,7 @@ else:
 `!IsSafe → ExpandBaseNode`; `Search` never calls `OpSearch`). `RegistChildNode` (14353) copies each baby
 into a `Node.game`, then calls `GamePack.LockDown`; duplicates are dropped by `DeleteSameNode` (14303).
 
-### 6.2 `GamePack.LockDown` (6928) — the child's resulting state
+### 6.2 `GamePack.LockDown` (6928): the child's resulting state
 
 ```
 Command.HardDrop(child.commands, child.fallingMino, child.board)   // moveDelay += 112, mino drops
@@ -409,7 +409,7 @@ So the evaluated child has: `lockedMino` = piece just placed, `fallingMino` = ne
 `hold` = hold state, `board` = after clear, `others` = updated combo/btb/act, `commands` = the emitted
 command string + `moveDelay`.
 
-### 6.3 `moveDelay` — no `CorrectDelay`
+### 6.3 `moveDelay`: no `CorrectDelay`
 
 The binary accumulates delay **at emission time** (Command methods, 6687–6920):
 `HardDrop +112` (6728), `MoveLeft/MoveRight +30` (6778/6800), `RotateA/RotateB +16` (6825/6851),
@@ -448,7 +448,7 @@ Called once per search, immediately after gen 1 is expanded (15653). Sets the gl
   `multiEvaluation && opponentsCombo>8`). `multiEvaluation` is **false** in 1v1-free/solo play.
 - `playStyle=1/2 (Ultra/Sprint)` → `transitSolo` (not in binary decompile as separate fn; binary
   13655–13663 handles style 0 default and 1/2 by height): `stackHeight+1 <= 10 → weightList[0]`,
-  else `weightList[1]` — but the binary's cases 1/2 at 13546/13556 use **stackHeight+1 <= 10 ? row0 :
+  else `weightList[1]`: but the binary's cases 1/2 at 13546/13556 use **stackHeight+1 <= 10 ? row0 :
   row2** (the `+272` row), not row1. Treat as authoritative binary behavior.
 
 `EvaluateAI.EvenOrOdd` (13654) sets `isEvenBoard = (~Board.PopCount(board) & 1) != 0` and
@@ -468,7 +468,7 @@ score       = trunc( (boardScore + actionScore) * trustRate )
 ```
 `EvaluateFirst(game, &familyScore)` (11098): same board terms but only
 `GetHeight + SearchPcBoard + GetContBonus`, and
-`familyScore = GetFinalAction + trunc(sum * weight[+264])` — **no trustRate**, no `score`.
+`familyScore = GetFinalAction + trunc(sum * weight[+264])`: **no trustRate**, no `score`.
 `weight[+264]` is the “nexus” weight (partially discounted board score).
 
 The wrapper (§3.1) then adds `parent.familyScore` to both accumulators. **No `pcScore` term exists in
@@ -501,12 +501,12 @@ if !GamePack.IsSafe(root.game): beamSizeLimit = trunc(beamSizeLimit * 0.8)
 depthLimit = 14
 ```
 Constants: `MAX_DEPTH=14`, `BEAMSIZE_MIN=50`, `MAX_BEAMSIZE=500`, `1/112` scale (the C++ src used
-`1/(F*7) = 1/116.67`; the binary uses **112** — authoritative). This function readies the globals for
+`1/(F*7) = 1/116.67`; the binary uses **112**: authoritative). This function readies the globals for
 the *next* `Search`.
 
 ---
 
-## 9. `OpSearch` (15920) — template path (disabled for this config)
+## 9. `OpSearch` (15920): template path (disabled for this config)
 
 `Search` calls `OpSearch` only when `TemplateAI.UseTemplate()` is true (15639). `UseTemplate` inherits
 `ConfigAI.UseTDOpeners()`, which requires `viewNext>=5` (8011). With `viewNext=2` it is always false, so
@@ -549,7 +549,7 @@ threadCount=1, minDepth=10, lifespan=1440, takeOverTime=5`.
 
 ---
 
-## 11. Binary vs C++ src vs current TS port — divergences that matter
+## 11. Binary vs C++ src vs current TS port: divergences that matter
 
 | # | Binary (authoritative) | C++ src | Port (`hoiko-search.ts`) | Impact |
 |---|---|---|---|---|

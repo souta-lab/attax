@@ -1,4 +1,4 @@
-# GPU engine integration — design
+# GPU engine integration: design
 
 Decision (Souta, 2026-11-19): the Vulkan GPU search becomes a first-class
 engine path in attax main **now**, on the step-26 configuration
@@ -42,7 +42,7 @@ The spike host `host/vkrunner_s26.c` separates cleanly:
 - **Engine core** (keep, this is the product):
   `vk_setup` (device selection; must refuse llvmpipe-class devices for
   the product path), `pipeline_init` (builds all pipelines/buffers once),
-  `run_decision_s2(dec, out, &wall_ms, &gpu_ms)` — one decision = one
+  `run_decision_s2(dec, out, &wall_ms, &gpu_ms)`: one decision = one
   submit; input is a 108-word decision record, output is the wire result
   record appended to an `Out` buffer. The final selection runs host-side
   inside `run_decision_s2` with the step-1 host semantics; that code is
@@ -54,7 +54,7 @@ The spike host `host/vkrunner_s26.c` separates cleanly:
 
 Formats (all pre-existing, gate-verified, magic-headed):
 
-- Decision record: 108 u32 words — board rows [0,40) as u16 masks,
+- Decision record: 108 u32 words, board rows [0,40) as u16 masks,
   garbage-row flags [40,80) as u8, board_len [80], seq_len [81],
   piece sequence [82,96), active rotation/x/y [96,99), root hold [99],
   can_hold [100], root scalar state [101,106) (b2b/combo/pending/due
@@ -74,7 +74,7 @@ Formats (all pre-existing, gate-verified, magic-headed):
    `vkrunner.c` (the existing harness modes on top of the API). The
    split must be behavior-preserving: the adoption gate re-runs after
    the split and must stay all-zero / IDENTICAL.
-2. **Serve mode** — **implemented 2026-11-19** (ahead of the §3.1
+2. **Serve mode**: **implemented 2026-11-19** (ahead of the §3.1
    split; it needed no split, only a new `main` mode around the
    existing core): a long-lived process mode of the runner that reads
    108-word decision records from stdin and writes wire records to
@@ -118,17 +118,17 @@ some toolchains produces different bits. Consequences for productization:
 
 1. From this tree: build OK, manifest OK.
 2. On the reference device (RX 6400): step-26 final configuration,
-   180 decisions — `m4-harness check` all categories 0 **and**
+   180 decisions, `m4-harness check` all categories 0 **and**
    `cmp_results` IDENTICAL. (llvmpipe runs are not part of the gate.)
 3. Wall measured in the same session with the GPU clock state recorded
    (sclk sampler; boost 2320 MHz dominant) and no other GPU tenant
-   running — bench numbers taken under contention are not evidence.
+   running, bench numbers taken under contention are not evidence.
 4. Only after 1–3: hook the serve mode into the lab.
    **Superseded by Souta's rulings of 2026-11-19:** there is no engine
    switch and no default-off period. The lab driver is GPU-only
    (`tools/s2-lab/gpu-player.ts` + `gpu-codec.ts`, branch
    `gpu/lab-driver`): with no usable Vulkan device it stops with a clear
-   error — a silent fallback to a path tens of times slower would
+   error, a silent fallback to a path tens of times slower would
    contaminate measurements. The Rust/TS engine paths are being removed
    from the repo by a separate lane; the Rust search survives only as
    the gate harnesses' archived reference on the PC.
@@ -139,6 +139,6 @@ some toolchains produces different bits. Consequences for productization:
 - No search-semantics changes of any kind: width, ply count, selection,
   and the f64 evaluation graph are bit-frozen by the gate.
 - No removal of the Rust engine or of the TS search.
-  (Branch-scoped at the time; a separate lane — Phase C, 2026-11-19 —
+  (Branch-scoped at the time; a separate lane, Phase C, 2026-11-19 -
   removed both after the profile port landed and the guideline profile
   passed its GPU gate.)

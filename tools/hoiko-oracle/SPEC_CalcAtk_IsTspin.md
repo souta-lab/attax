@@ -1,13 +1,13 @@
-# Addendum — `Others.Totaling` (CalcAtk) and `Board.IsTspin` decoded
+# Addendum: `Others.Totaling` (CalcAtk) and `Board.IsTspin` decoded
 
 Resolves two of the three "undetermined" items in `REFERENCE.md §9`. Both were decoded from
 `Hoiko.all.cs` and compared against the existing port. **Verdict: the existing port already matches
 both**, with one cosmetic PC-detection nuance.
 
-## 1. `Others.Totaling` (IL 21211) — the real `CalcAtk`
+## 1. `Others.Totaling` (IL 21211): the real `CalcAtk`
 
 Signature is `(Others* o, FallMino* mino, Board* bd, int clearedLine)`. The 4th arg is `clearedLine`
-(not moveDelay — the decompiler's name is wrong; it indexes `bd.line[clearedLine]`).
+(not moveDelay, the decompiler's name is wrong; it indexes `bd.line[clearedLine]`).
 
 Called from `GamePack.LockDown` (IL 6942) **before** `Board.ClearLine`, so `bd` is the post-lock,
 pre-clear board. `o.combo=+0`, `o.btb=+4`, `o.act=+8`.
@@ -40,7 +40,7 @@ Totaling(o, mino, bd, n):            # n = cleared lines
     o.combo += 1
 ```
 
-### Port comparison — `hoiko-search.ts:sourceOthers`
+### Port comparison: `hoiko-search.ts:sourceOthers`
 | aspect | binary | port | verdict |
 |---|---|---|---|
 | no-clear | `combo = combo>0 ? -combo : 0`, act None | identical | ✅ |
@@ -76,7 +76,7 @@ IsTspin(bd, mino):                   # mino.m=+12, x=+0, y=+4, r=+8, lastSrs=+16
     return 1                                                     # full
 ```
 
-### Port comparison — `src/core/tspin.ts:classifyTspin`
+### Port comparison: `src/core/tspin.ts:classifyTspin`
 Exact line-for-line match: same `lastSrs==0 -> none`, same four corners `(px,nativePy),(px+2,nativePy),(px+2,nativePy-2),(px,nativePy-2)`,
 same `count<3 -> none`, same `occupied[index] !== occupied[next] && lastSrs !== 5 ? mini : full`.
 **✅ already faithful.**

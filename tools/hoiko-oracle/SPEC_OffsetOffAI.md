@@ -1,4 +1,4 @@
-# SPEC — binary `OffsetOffAI` (garbage/offset management), Hoiko v0-beta1
+# SPEC: binary `OffsetOffAI` (garbage/offset management), Hoiko v0-beta1
 
 Authoritative source: `/tmp/opencode/re/Hoiko.all.cs` (decompiled binary).
 This is the SHIPPING revision. It differs from the C++ `OffsetAI` in
@@ -128,5 +128,5 @@ module to the binary semantics above (the differences: no `opponentsCombo` branc
 loop bound `min(depth-1, trustEnd+1)`).
 
 The search must expose the chosen line's `plans.act[0..2]` and `result.depth`. The TS
-`SearchOutcome` currently exposes `firstAct` (act[0]) only — add `planActs: readonly ClearAct[]`
+`SearchOutcome` currently exposes `firstAct` (act[0]) only, add `planActs: readonly ClearAct[]`
 (act[0..2] at least) and keep `depth`.
