@@ -1,4 +1,4 @@
-# Bench requests — AI-improvement lane (improve/cc2-rematch)
+# Bench requests: AI-improvement lane (improve/cc2-rematch)
 
 Written 2026-11-13 ~23:55 by the improvement lane. The orchestrator runs these; this lane
 does not run match batches. Never use seeds 12001–12020 and never touch

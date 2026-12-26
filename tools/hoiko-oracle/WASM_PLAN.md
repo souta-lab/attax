@@ -1,4 +1,4 @@
-# Prep — Rust/WASM port of the Hoiko engine
+# Prep: Rust/WASM port of the Hoiko engine
 
 Status: PREP ONLY (not started). Search is already oracle-matched (9/9, 2/2);
 `OffsetOffAI` integration is in flight separately. This document captures the
@@ -40,7 +40,7 @@ That is exactly what a Rust value-type + arena implementation removes.
 | C++ (`hoiko-src`) → Emscripten | ~4x | medium | **high** (src is the older revision: `ExpandBaseNode` etc. missing, eval stubbed) | avoid |
 | Hybrid (only hot fns in WASM) | low | medium | high (per-node boundary marshalling dominates) | avoid |
 
-## Toolchain — VERIFIED WORKING
+## Toolchain: VERIFIED WORKING
 
 - System has `rustc`/`cargo` 1.95 but no `rustup` and no wasm target.
 - Installed rustup to `/tmp` (non-invasive): `RUSTUP_HOME=/tmp/opencode/rustup CARGO_HOME=/tmp/opencode/cargo`
@@ -54,7 +54,7 @@ That is exactly what a Rust value-type + arena implementation removes.
   can hand a board in and get a move out; start from a fixed scratch region to keep the
   boundary zero-copy.
 
-## Debugging — the real concern, and why it is LOW risk here
+## Debugging: the real concern, and why it is LOW risk here
 
 WASM debugging *in general* is harder: no `console.log`, panics become opaque
 `unreachable` traps, DWARF source maps are partial, and stepping needs browser/Node
@@ -96,7 +96,7 @@ crates/hoiko-core/        # no_std-friendly, pure logic; no JS/WASM deps
 crates/hoiko-wasm/        # wasm32 cdylib wrapper (small; allocator + boundary)
 ```
 
-FFI: one call per move — input: board rows + current + next queue + hold + combo + btb +
+FFI: one call per move, input: board rows + current + next queue + hold + combo + btb +
 garbage state; output: `{ x, rotation, y, lastSrs, planActs[..], garbageWait }`. One call
 per move means boundary cost is negligible.
 

@@ -1,4 +1,4 @@
-# Hoiko v0-beta1 — Canonical Reference (1-page digest)
+# Hoiko v0-beta1: Canonical Reference (1-page digest)
 
 Target: `Hoiko.exe` (C++/CLI .NET assembly, symbols intact) at
 `/tmp/opencode/hoiko-bin/extracted/Hoiko_PPT_v0-beta1/Hoiko_PPT_v0-beta1/`.
@@ -31,7 +31,7 @@ Derived: multiEvaluation=false; TemplateAI/OpSearch OFF; ExpandNode picks by `Is
 | MAX_CHILDREN | 100 | per node |
 | trustRate | 0.9 iff `depth > viewNext+2` = **depth>4** (viewNext=2), 1-based gen | |
 | trustEnd (fresh bag) | `(viewNext-1)+trustRange`; bag.remains=6 => trustRange 2 => **3** | |
-| HardDrop delay | **112** | C++ src says 116 — use 112 |
+| HardDrop delay | **112** | C++ src says 116, use 112 |
 | move / rotate / softdrop-row / hold delay | 30 / 16 / 33 / 16 | |
 | base-prune threshold | childCount > **34** => keep 1 per (r,x) bucket | |
 | weight layout | int weight[50]@0, column[10]@200, comboTable[5]@240, double nexus@264 | |
@@ -111,7 +111,7 @@ if fallingMino.m != hold.m && useHold: repeat with Command.SwapHold, append; tot
 | D3 | gen-1 uncapped | `min(100,N)` | truncated breadth |
 | D4 | cap 150/75 adaptive | fixed `width*3` | width mismatch |
 | D5 | moveDelay real, HardDrop 112 | heuristic, 116 | score drift |
-| D6 | template expansion (fixed table) | kick BFS | **different child set — primary** |
+| D6 | template expansion (fixed table) | kick BFS | **different child set, primary** |
 | D7 | ground/tsd/tst/dtcannon/pcboard eval | stubbed 0 | undervalues T-spin/PC |
 | D8 | EvaluateFirst = Height+PcBoard+ContBonus | other | eval mismatch |
 
@@ -122,7 +122,7 @@ Because Hoiko.exe is C++/CLI (cannot run under Mono; Wine lacks .NET here), veri
    (`native-tables.ts`), OverrideSameNode/DeleteSameNode dedup, GetFinalAction values.
 2. Deterministic same-input => same-move invariants on `nativeBestMove`.
 3. Behavioral metrics: solo (seeds 1,7,42) lines/holes/maxHeight; 32-seed versus gate win-loss.
-4. Optional oracle: Wine + dotnet48 (not pursued — uncertain, heavy).
+4. Optional oracle: Wine + dotnet48 (not pursued, uncertain, heavy).
 
 ## 9. Undetermined (flagged in specs)
 
@@ -130,4 +130,4 @@ Because Hoiko.exe is C++/CLI (cannot run under Mono; Wine lacks .NET here), veri
 - `SearchTsd/SearchTst/SearchDTCannon/SearchPcBoard` some internal masks.
 - `GetFilteredCount` semantics (>34 base placements).
 - `drawingBreak` encoding (display-only).
-- `std::partial_sort` tie order (MSVC implementation detail) — affects ties at beam boundary only.
+- `std::partial_sort` tie order (MSVC implementation detail): affects ties at beam boundary only.

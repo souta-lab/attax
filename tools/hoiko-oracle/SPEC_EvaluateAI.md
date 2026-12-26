@@ -1,4 +1,4 @@
-# SPEC — Reconstructed native `Hoiko v0-beta1` `EvaluateAI`
+# SPEC: Reconstructed native `Hoiko v0-beta1` `EvaluateAI`
 
 Authoritative target: `Hoiko.exe` (`.NET/C++/CLI` managed wrapper over native `EvaluateAI`, symbols intact),
 decompiled at `/tmp/opencode/re/Hoiko.all.cs`.
@@ -94,7 +94,7 @@ Proof points: `GetContBonus` (13080) maps `g.holdM==4 → HoldT(+124)`, `==0 →
   `getColumnHeight` (hoiko-eval.ts:135–152) reproduces this exactly.**
 * `Board.UpdateMaxHeight` (21077) sets `stackHeight` = highest non-zero row, `-1` if empty.
 
-### 0.4 `GamePack+64` is `lockedMino` (FallMino copy) — determined
+### 0.4 `GamePack+64` is `lockedMino` (FallMino copy): determined
 
 `GamePack.LockDown` (6928–6953) does
 `memcpy(GamePack+64, GamePack+32 /*fallingMino*/, 32)`. Therefore `GamePack+64` = last locked
@@ -138,7 +138,7 @@ port's parser hoiko-weights.ts:45).
 | 10 | WellHint | 40 | 10 | 10 | 10 | 10 |
 | 11 | WellDepth | 44 | 10 | 10 | 10 | 10 |
 | 12 | WellPeak | 48 | 5 | 5 | 7 | 7 |
-| 13 | *(Column → `column[]`)* | 52 | — | — | — | — |
+| 13 | *(Column → `column[]`)* | 52 | - |, | - |, |
 | 14 | PcStack | 56 | 30 | 30 | 30 | 30 |
 | 15 | PcChance | 60 | 1000 | 300 | 1000 | 1000 |
 | 16 | Resource | 64 | 2 | 2 | 2 | 2 |
@@ -169,7 +169,7 @@ port's parser hoiko-weights.ts:45).
 | 41 | Btb | 164 | 50 | 50 | 50 | 50 |
 | 42 | Pc | 168 | 1500 | 1000 | 1500 | 1500 |
 | 43 | ComboBtb | 172 | 50 | 50 | 50 | 50 |
-| 44 | *(ComboAtk → `comboTable[]`)* | 176 | — | — | — | — |
+| 44 | *(ComboAtk → `comboTable[]`)* | 176 | - |, | - |, |
 | 45 | ComboDebt | 180 | 250 | 250 | 250 | 250 |
 | 46 | *(Nexus scalar)* | 184 | 50 | 50 | 50 | 50 |
 
@@ -228,7 +228,7 @@ All masks are 32-bit ints; `line` only ever has bits 0–9 set.
 ## 2. `GetGround` (binary 11273–11346)
 
 Called from `Evaluate` as `GetGround(g, ch, y0 = wellDepth + garbageHeight)`
-(IL 11087). Runs **unconditionally** — it is not gated by `usePCstack`/`useS4W`/`useOffsetOff`.
+(IL 11087). Runs **unconditionally**: it is not gated by `usePCstack`/`useS4W`/`useOffsetOff`.
 The CPP stub (cpp:373–376) returns 0; the real function is below.
 
 `y0 = minHeight + wellDepth` where `wellDepth` is the value written by `GetWellColumn`. On a board
@@ -324,7 +324,7 @@ int lambda1_pcStack(g):
     return Bit.PopCount(full) + 1                        // IL 11691
 ```
 
-### 3.2 `lambda1b_valid(goalH)` (11697–11750) — inner lambda `<lambda_f819…>`
+### 3.2 `lambda1b_valid(goalH)` (11697–11750): inner lambda `<lambda_f819…>`
 
 ```
 bool lambda1b_valid(g, goalH):
@@ -413,7 +413,7 @@ bool lambda2_searchPc(g, m):
 (Verified case-by-case against the binary at 11753–12034. This exactly matches the port's
 `searchPc` in `evalPrePcBoard`, hoiko-eval.ts:558–659.)
 
-### 3.4 `lambda3_pcSetup` (12037–12111) — **missing from the CPP source and the port**
+### 3.4 `lambda3_pcSetup` (12037–12111): **missing from the CPP source and the port**
 
 ```
 bool lambda3_pcSetup(g):
@@ -604,7 +604,7 @@ Called from `Evaluate` as `SearchTst(g, ch, y0 = wellDepth + garbageHeight, minH
 it scans three more TST families. It uses the shared `trustNext` lambda (`lambda_d6e`, 12706) and
 four small shape lambdas.
 
-### 5.1 shared `trustNext(g)` (12706–12763) — `<lambda_d6e…>` and `<lambda_1c3a…>` (12995) are identical
+### 5.1 shared `trustNext(g)` (12706–12763): `<lambda_d6e…>` and `<lambda_1c3a…>` (12995) are identical
 
 ```
 int trustNext(g):
@@ -908,7 +908,7 @@ int SearchDTCannon(g, ch, y0):
     return 0
 ```
 
-### 6.1 `lambda23b` (13054–13065) — Pattern A shape check, `idx = 5`
+### 6.1 `lambda23b` (13054–13065): Pattern A shape check, `idx = 5`
 
 ```
 bool lambda23b(g, base, idx):     // idx is the 5 passed by Pattern A
@@ -916,7 +916,7 @@ bool lambda23b(g, base, idx):     // idx is the 5 passed by Pattern A
            (g.line[base+6] & (224 >> idx)) == (128 >> idx)
 ```
 
-### 6.2 `lambda_e8ff` (13067–13078) — Pattern B shape check, `idx = 0`
+### 6.2 `lambda_e8ff` (13067–13078): Pattern B shape check, `idx = 0`
 
 ```
 bool lambda_e8ff(g, base, idx):   // idx is the 0 passed by Pattern B
@@ -986,9 +986,9 @@ shipped config.
 | 5 | `evalResource` main body (eval:286–325) | `GetResource` 11422–11488 | ✅ anabara/resource/well·0.5/return terms identical |
 | 6 | `s4w` (eval:328–425) | `GetResource.<lambda>` 11490–11616 | ⚠️ **different implementation.** Binary only recognises `line[y] == 0x3F` / `0x3F0`, returns only a comboTable bonus, no `h*h*UpDown2`, no `*2`, no 0x387 pattern. Port implements the CPP's richer 0x387 variant. `useS4W=false` ⇒ both evaluate to `+0`. |
 | 7 | `evalContBonus` (eval:428–434) | `GetContBonus` 13080 | ✅ identical (`I→HoldI`, `T→HoldT`, `btb>0→Btb`) |
-| 8 | `evalFinalAction` (eval:437–546) | `GetFinalAction` 13099–13244 | ❌ **Pc case.** Binary `case 9` returns immediately (IL 13160) after `Pc - (moveDelay>>5)*MoveDelay` plus `(btb==0 ? WasteT/WasteI : ComboBtb)`. The port (eval:479–482) `break`s out and then also adds `ComboDebt` (eval:491), the combo table (skipped for Pc), and the weightIndex≥2 attack table (eval:521–544) — all of which the binary skips for Pc. |
+| 8 | `evalFinalAction` (eval:437–546) | `GetFinalAction` 13099–13244 | ❌ **Pc case.** Binary `case 9` returns immediately (IL 13160) after `Pc - (moveDelay>>5)*MoveDelay` plus `(btb==0 ? WasteT/WasteI : ComboBtb)`. The port (eval:479–482) `break`s out and then also adds `ComboDebt` (eval:491), the combo table (skipped for Pc), and the weightIndex≥2 attack table (eval:521–544), all of which the binary skips for Pc. |
 | 9 | `evalPrePcBoard` (eval:549–667) | `SearchPcBoard` minHeight==-1 branch 11633–11648 | ❌ **missing `lambda3_pcSetup`** (§3.4, IL 12037) and missing the structural placement: binary folds `SearchPcBoard(minHeight)` into `boardScore`, whereas the port treats it as a separate `pcScore` subtracted/added (see #11). `searchPc` itself (eval:558–659) is ✅ identical to `lambda2`. |
-| 10 | (no port symbol) `evalGround` | `GetGround` 11273 | ❌ **not implemented** — `evaluateNodeFull` has a `// EvalGround = 0` comment (eval:743). Must add. |
+| 10 | (no port symbol) `evalGround` | `GetGround` 11273 | ❌ **not implemented**: `evaluateNodeFull` has a `// EvalGround = 0` comment (eval:743). Must add. |
 | 11 | `evaluateNodeFull` (eval:716–778) | `Evaluate` 11066 | ❌ structural: the binary has **no** `parentPcScore` subtraction (eval:764) and **no** `EvalPrePcBoard` term (eval:765); it instead adds `GetGround`/`SearchTsd`/`SearchTst`/`SearchPcBoard` into `boardScore`. Port omits those four and adds pcScore logic. |
 | 12 | (no port symbol) `evaluateFirst` | `EvaluateFirst` 11098 | ❌ **not implemented.** Port evaluates the first ply with `evaluateNodeFull` (`hoiko-search.ts:298`, called with `ply===0`), including trustRate; binary uses the lean `EvaluateFirst` (GetHeight+SearchPcBoard+GetContBonus, no trustRate) for first-level nodes. |
 | 13 | `transitionWeight` (eval:674–695) | `TransitionWeight` 13533–13652 | ✅ for the shipped config (`multiEvaluation=false`, `playStyle=0`); ⚠️ binary's `multiEvaluation && opponentsCombo>8` branches (13598–13606, 13644–13647) are omitted. Inert. |
@@ -1014,33 +1014,33 @@ shipped config.
 
 ### 8.2 Divergences that are inert under the shipped config
 
-* `s4w` body (#6) — `useS4W=false`.
-* `transitionWeight` multiEvaluation branches (#13) — `multiEvaluation=false`.
-* `lambda1_pcStack` (#9/#8) — `usePCstack=false` (but *not* the `minHeight==-1` PcChance branch,
+* `s4w` body (#6): `useS4W=false`.
+* `transitionWeight` multiEvaluation branches (#13): `multiEvaluation=false`.
+* `lambda1_pcStack` (#9/#8): `usePCstack=false` (but *not* the `minHeight==-1` PcChance branch,
   which still runs).
 
 ---
 
 ## 9. Undetermined / caveats (explicit)
 
-1. **`lambda_a670` mask width** — IL 12801/12805/12809 use `1920`, `1152`, `1024` (bit 10 set).
+1. **`lambda_a670` mask width**: IL 12801/12805/12809 use `1920`, `1152`, `1024` (bit 10 set).
    `Board.line` is 10-bit (Board.GetColumnHeight 21122–21179), so bit 10 is always 0 and
    `(x == 1024>>idx)` for `idx==0` is unreachable. Transcribed verbatim; masking to `0x3FF` is
    behaviour-preserving. This is an IL-level literal, not a guess.
-2. **Semantic labels of `GetGround` accumulators** — IL uses `num/num2/num3/num4`; the mapping to
+2. **Semantic labels of `GetGround` accumulators**: IL uses `num/num2/num3/num4`; the mapping to
    `Roof/BadRoof/Pierce` is inferred from the return offsets `+24/+28/+32` (11345) and the W enum.
    The *arithmetic* is exact; only the human label is inferred.
-3. **`SearchTsd` y0 meaning** — the IL names it only as the 3rd arg; the call site (11089)
+3. **`SearchTsd` y0 meaning**: the IL names it only as the 3rd arg; the call site (11089)
    establishes `y0 = wellDepth + garbageHeight`. The internal use of `y - y0` as "distance from the
    well floor" and `y != y0` as "first row above the floor" is derived from that call site.
-4. **`lambda23b` / `lambda_e8ff` idx values** — Pattern A passes the literal `5` (IL 12834/12844),
+4. **`lambda23b` / `lambda_e8ff` idx values**: Pattern A passes the literal `5` (IL 12834/12844),
    Pattern B passes the literal `0` (IL 12913/12923). Recorded; not a guess.
-5. **`SearchTst` final loop shift direction** — IL iterates `i=0..6` with `(r2 >> (6-i)) & 0xF`
+5. **`SearchTst` final loop shift direction**: IL iterates `i=0..6` with `(r2 >> (6-i)) & 0xF`
    (IL 12673/12676), i.e. a 4-bit window that walks from the high bits down. Transcribed exactly.
-6. **`GetFinalAction` non-Pc path** — verified identical to the CPP/port except for the Pc early
+6. **`GetFinalAction` non-Pc path**: verified identical to the CPP/port except for the Pc early
    return; the in-function `num5 = g.btb` reuse for both the btb branches and the combo table is
    transcribed at IL 13162–13242 and matches the port outside the Pc case.
-7. **`TemplateAI`** — with `useTDOpeners=false`, `SearchAI.Search` skips `OpSearch`/`TemplateAI`
+7. **`TemplateAI`**: with `useTDOpeners=false`, `SearchAI.Search` skips `OpSearch`/`TemplateAI`
    (IL 15639) and uses the plain `ExpandNode` + `EvaluateFirst`/`Evaluate` path. `OpEvaluateFirst`
    (16558) merely wraps `EvaluateFirst`. No TemplateAI reconstruction is needed for this config.
 

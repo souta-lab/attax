@@ -141,7 +141,7 @@ for the exact case hash. Final workspace `cargo test`: 6 search unit tests,
 1 CLI integration test (8 recorded boards), 60 Hoiko tests, all passing.
 No tests were weakened. No TS edits or commits were made.
 
-## Addendum 2026-11-16 — S2 profile port, lab hookup, and the engine rule
+## Addendum 2026-11-16: S2 profile port, lab hookup, and the engine rule
 
 The port now covers the S2 rules profile in full, and the S2 lab runs on it:
 
@@ -174,7 +174,7 @@ The port now covers the S2 rules profile in full, and the S2 lab runs on it:
 Engine rule (repo AGENTS.md, "Search engine rule"): the lab driver
 (`tools/s2-lab/attax-player.ts`) defaults to this CLI (`--oneshot` per decision);
 the TS search is the reference implementation and requires the explicit opt-in
-`ATTAX_ENGINE=ts-reference`. There is no fallback — the driver handshakes the
+`ATTAX_ENGINE=ts-reference`. There is no fallback, the driver handshakes the
 binary (`attax-agree --version`, which reports the build commit stamped by
 `build.rs`) before a run and aborts if it does not answer. Every record names its
 engine (match JSONL `settings.attaxEngine`, corpus `<output>.engine.json`

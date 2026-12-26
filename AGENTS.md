@@ -1,4 +1,4 @@
-# AGENTS.md — working rules for this repo
+# AGENTS.md: working rules for this repo
 
 ## What this project is
 A versus AI for the falling-block game ("the bot") and the evidence that it
@@ -10,16 +10,16 @@ The deliverable is a static web page (`dist/`) that shows the measured
 head-to-head result.
 
 ## Layers (keep them separate)
-- `src/core/` — rules engine. Pure, no DOM. The single source of truth for what a lock awards.
-- `src/versus/` — two-player controller (garbage exchange, fair 120 ms-per-lock timing).
-- `gpu/` — the bot: the Vulkan search host + shaders (the only engine; see below).
-- `tools/s2-lab/` — the lab driver for the GPU engine (`gpu-player.ts`,
+- `src/core/`: rules engine. Pure, no DOM. The single source of truth for what a lock awards.
+- `src/versus/`: two-player controller (garbage exchange, fair 120 ms-per-lock timing).
+- `gpu/`: the bot: the Vulkan search host + shaders (the only engine; see below).
+- `tools/s2-lab/`: the lab driver for the GPU engine (`gpu-player.ts`,
   `gpu-codec.ts`, `run-match.mjs`) plus the vendored evaluation shapes it
   needs (`features.ts`, `weights.ts`, `state.ts`, `search-types.ts`).
-- `src/ai/hoiko/` — Hoiko adapter + wasm. Do not change Hoiko's behaviour.
-- `src/bench/`, `src/sim/` — match record types/summary and the live arena (same tick loop).
-- `src/ui/` — DOM/canvas only; the arena runs in a Web Worker (`arena-worker.ts`).
-- `scripts/` — `build-results.ts` (bench-results -> the page's data).
+- `src/ai/hoiko/`: Hoiko adapter + wasm. Do not change Hoiko's behaviour.
+- `src/bench/`, `src/sim/`: match record types/summary and the live arena (same tick loop).
+- `src/ui/`: DOM/canvas only; the arena runs in a Web Worker (`arena-worker.ts`).
+- `scripts/`: `build-results.ts` (bench-results -> the page's data).
 
 ## Rules of evidence
 - Any number on the page comes from `bench-results/*.jsonl` via `bun run results`. Never type
