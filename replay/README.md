@@ -1,4 +1,4 @@
-# replay/ — composed replay-assembly stack (basic-form ceiling work)
+# replay/: composed replay-assembly stack (basic-form ceiling work)
 
 The replay assembly (`bxrun` harness) re-runs the recorded stage
 structure of the basic form so interval costs can be decomposed and
@@ -11,7 +11,7 @@ Full evidence: `attax-gpu-spike/BASIC-CEILING-2026-11-20.md` and
 
 ## The stack
 
-- Host: `bxrun_bc3.c` — `bxrun_bc.c` (sha256 `97b67e45…`, spike
+- Host: `bxrun_bc3.c`: `bxrun_bc.c` (sha256 `97b67e45…`, spike
   `adopt26/`) plus the bc3 barrier edits R1/R2 (see `mk_bc3.py`;
   output sha256 `7a4c18dd…`). The base host already carries the
   DDM switch and the matboards_w dispatch switch.
@@ -35,7 +35,7 @@ average over the base assembly, two clean repetitions.
 
 - `sel_prefix6b_fin12` (V3): bit-identical but **slower** (+26.7);
   rejected. The all-in stack including it ("sall") is therefore
-  not the stack — S2 above is.
+  not the stack, S2 above is.
 - DDP (packed dedupe table) and DL512: identity failures, rejected.
 - `bxp_a1x` / `bxp_a1z` / `bxp_a1w`: bit-identical but slower
   (VGPR step-function regression), rejected.

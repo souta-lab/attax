@@ -1,4 +1,4 @@
-# Hoiko runtime oracle — verify the TS port against the real binary
+# Hoiko runtime oracle: verify the TS port against the real binary
 
 This directory contains a harness that runs the shipping `Hoiko.exe` search on a
 synthetic position and prints the chosen move, so the TypeScript reconstruction in
@@ -34,7 +34,7 @@ export HOIKO_DIR=/path/to/Hoiko_PPT_v0-beta1
 
 Edit `run/oracle_input.txt` to change the position:
 - `board=` comma-separated hex ints written **directly** into `Board.line[]`
-  (row 0 = bottom; column `c` = bit `9-c`; use `board=0x0,0x0,...` for an empty board —
+  (row 0 = bottom; column `c` = bit `9-c`; use `board=0x0,0x0,...` for an empty board
   a bare `board=0x0` leaves the stub's default col-9 rows 1..3 set).
 - `next=` 28 native `MinoType` ints (`I=0,J=1,L=2,O=3,T=4,S=5,Z=6`); `next[0]` is the
   current piece.
@@ -56,6 +56,6 @@ two-search beam match, 2/2 depth-14 match**. See `diff/REPORT.md`.
 
 ## Reference material
 
-- `REFERENCE.md` — 1-page digest of the binary's config/constants/search loop.
+- `REFERENCE.md`: 1-page digest of the binary's config/constants/search loop.
 - `SPEC_Search.md`, `SPEC_ExpandAI.md`, `SPEC_EvaluateAI.md`, `SPEC_CalcAtk_IsTspin.md`
-  — per-function reconstructions with IL line citations.
+ , per-function reconstructions with IL line citations.

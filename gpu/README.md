@@ -1,4 +1,4 @@
-# attax GPU engine (Vulkan) — step-26 configuration, vendored
+# attax GPU engine (Vulkan): step-26 configuration, vendored
 
 This directory vendors the Vulkan GPU search path that was developed in the
 attax-gpu-spike step campaign (steps 1–26) so it can become a first-class
@@ -16,7 +16,7 @@ and landed on main** (see "Gate status"). The S2 lab driver lives in
   `59a0a578…`. The spike original is unchanged and remains the reference
   for the step-26 sessions.
 - Movegen SPV (s2 profile): `shaders/bpmg_b1.spv` (sha256 prefix
-  `6c2142f2…`) — the BP (bit-parallel) movegen, variant B1, integrated
+  `6c2142f2…`), the BP (bit-parallel) movegen, variant B1, integrated
   2026-11-19 (stage 1C). It reads `mg_in` directly and writes the
   production `mg_out` format; the host pushes `{0, 0}` at its dispatch.
   Source is vendored in-tree at `shaders/src/bpmg_b1.comp`
@@ -34,12 +34,12 @@ and landed on main** (see "Gate status"). The S2 lab driver lives in
   the set is machine-checked against it). All 48 SPVs are pinned in
   `shaders/MANIFEST.sha256`. Note `sel_passA22.spv` is loaded
   unconditionally at pipeline init even though the final configuration
-  (S22_PASSA=off) never dispatches it — the file must be present.
+  (S22_PASSA=off) never dispatches it, the file must be present.
 - Environment toggles for the final configuration:
   `S22_PASSA=off`, `S23_SOA=1`, `S26_PFUSE=on`, `S26_LFUSE=on`,
   `S26_FILL=on`. Setting the S26 toggles off reverts to the step-23
   dispatch stream inside the same host.
-- Search semantics: width 96, max 15 ply, config O — identical to the
+- Search semantics: width 96, max 15 ply, config O: identical to the
   Rust search it was gated against. One decision = one submit;
   measured wall ≈4.53 ms/decision on an RX 6400 (sclk 2320) vs the Rust
   reference's 57.66 ms median (M0, PC). The Rust/TS engine paths were
@@ -51,10 +51,10 @@ and landed on main** (see "Gate status"). The S2 lab driver lives in
 The engine runs either rules profile of the unified core, selected by
 one setting: the environment variable **`ATTAX_GPU_PROFILE`**
 (`s2`, the default, or `guideline`). The host resolves it once at
-process start — never per decision — and it changes exactly two
+process start, never per decision, and it changes exactly two
 things: which SPVs `pipeline_init` loads for six pipeline slots
-(mg_build, ex_build, expand, htlook, leaf_prep26 — the guideline
-variants carry the `_gl` suffix — and movegen) and the movegen opts
+(mg_build, ex_build, expand, htlook, leaf_prep26, the guideline
+variants carry the `_gl` suffix, and movegen) and the movegen opts
 word the host writes into params word 22 (s2 = 7: spin evidence +
 180 inputs + S2 180 kicks; guideline = 0). The movegen slot differs
 by design: the s2 movegen is the BP kernel (`bpmg_b1.spv`), which
@@ -72,10 +72,10 @@ Under `guideline`, the variant kernels implement the root-lift
 garbage semantics, the guideline attack table, the legacy dedupe
 key and expand-returns-null death (encoded as dead = 2: neither
 beam nor leaf). One extra pass runs in this profile only:
-`rootfix_gl.spv` re-ranks the ply-0 arena records' root labels —
+`rootfix_gl.spv` re-ranks the ply-0 arena records' root labels
 the reference numbers depth-0 children by rank among surviving
 children, and a death does not consume an index. Both profiles
-use the same pinned tables file — the shipping guideline weights
+use the same pinned tables file, the shipping guideline weights
 and config O are the same numbers.
 
 ## Serve mode (product path)
@@ -96,17 +96,17 @@ assembled output passed the full adoption gate below
 
 2026-11-19, from this tree (host built from `gpu/host/`, shaders from
 `gpu/shaders/`), RX 6400, final configuration: **adoption gate passed**
-— `m4-harness check` all categories 0 over 180 decisions
+: `m4-harness check` all categories 0 over 180 decisions
 (229,063 beam nodes / 52,669 finished nodes), `cmp_results` IDENTICAL,
 bench wall median 4.180 ms/decision with no other GPU tenant.
 The same gate re-passed after the serve-mode addition, in both `run`
 and `serve` modes. The main hookup has since landed: the lab-side codec
 and driver (DESIGN.md §3.2–3.3) live in `tools/s2-lab/`, and there is
-no engine-selection switch — this engine is the only engine (see the
+no engine-selection switch, this engine is the only engine (see the
 Phase C note under Configuration).
 
 2026-11-19 (stage 1C, BP movegen), same tree and device, sclk 2320
-under load, no other GPU tenant: **stage-1C gate passed** — with
+under load, no other GPU tenant: **stage-1C gate passed**, with
 `bpmg_b1.spv` as the s2 movegen, `m4-harness check` all categories 0
 over 180 decisions (229,063 beam / 52,669 finished), `cmp_results`
 IDENTICAL, in both `run` and `serve` modes. Same-session bench
@@ -126,7 +126,7 @@ bash gpu/build.sh   # verifies the SPV manifest, then gcc -O2 host -lvulkan -lm
 ## Adoption gate (must pass from this tree before any main hookup)
 
 On a machine with a real Vulkan GPU (RX 6400 is the reference device;
-llvmpipe is **not** an adoption target — see DESIGN.md):
+llvmpipe is **not** an adoption target, see DESIGN.md):
 
 ```bash
 S22_PASSA=off S23_SOA=1 S26_PFUSE=on S26_LFUSE=on S26_FILL=on \

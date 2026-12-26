@@ -2,7 +2,7 @@
 
 The canonical Hoiko engine: `hoiko-core` (board, expand, evaluate, search, OffsetAI)
 plus `hoiko-wasm`, its wasm32 wrapper. The app and the headless harnesses run this
-engine; the former TypeScript engine was deleted — see `../MIGRATION_RUST.md` and
+engine; the former TypeScript engine was deleted, see `../MIGRATION_RUST.md` and
 `../tools/hoiko-oracle/` for the specs it was ported from.
 
 ## Status
