@@ -2,7 +2,7 @@
 
 # ⚔️ Attax
 
-**A versus AI for the falling-block game — the strongest in guideline versus, measured head-to-head.**
+**A versus AI for the falling-block game: the strongest in guideline versus, measured head-to-head.**
 
 [![Results](https://img.shields.io/badge/results-benchmark%20games-2ea44f)](https://s0u7a.net/attax/)
 [![vs Cold Clear 2](https://img.shields.io/badge/vs%20Cold%20Clear%202-81%E2%80%9319%20(81.0%25)-blue)](#result-cold-clear-2)
@@ -10,7 +10,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-bun%20%2B%20vite-3178c6)
 ![Rust](https://img.shields.io/badge/Rust-WASM-dea584)
 
-**[▶ Results and benchmark games: s0u7a.net/attax](https://s0u7a.net/attax/)** (a results page, not a playable live arena — see below)
+**[▶ Results and benchmark games: s0u7a.net/attax](https://s0u7a.net/attax/)** (a results page, not a playable live arena; see below)
 
 </div>
 
@@ -37,7 +37,7 @@ is in [`scripts/`](scripts/).
 > unchanged from v2, so the record above stands. In S2, the latest measurement is still
 > a foothold, not a win: against **Sold Slear**, the reigning champion of 61bi's bot lab
 > and a bot still under active development, Attax's S2 configuration won **38.0%**
-> (228–372) over 600 games at beam width 96 in the lab — the baseline measurement of
+> (228–372) over 600 games at beam width 96 in the lab, the baseline measurement of
 > current `main` (`6655fd7`, Rust engine, config O, seeds 90001–90300; details below).
 > The previously listed 43.1% came from a different measurement (pre-kick-fix build,
 > TS core) and is not directly comparable. See
@@ -150,7 +150,7 @@ Cold Clear 2 is MinusKelvin's engine, the strongest open baseline in this class.
 played it twice through the external rig in `tools/cc2-rematch/` (guideline rules over
 TBP, a strict 100 ms window with the child suspended during the local search, 5 PPS
 paired turns), using the competition profile described under
-[Profiles](#-profiles) — the field-40 view with exact 7-bag speculation. Both matches
+[Profiles](#-profiles), the field-40 view with exact 7-bag speculation. Both matches
 were replay-verified in full.
 
 Against the official upstream build at `ed8b193`, seeds 13001–13050 from both seats,
@@ -164,7 +164,7 @@ in full) and won **79–16–5** (79.0%, Wilson 95% CI 70.0–85.8%), ahead on a
 piece 0.9218 to 0.8101 (unlike the official match); all 5 draws reached the 1000-turn
 cap. On this TBP path the TS reference search (`ts-reference`) executed the decisions,
 which are bit-identical to the Rust engine on the verified corpora. This is a new
-measurement on a different build, width, and seed block — not a re-roll of the closed
+measurement on a different build, width, and seed block, not a re-roll of the closed
 19–13–8 gate and not a same-conditions A/B against the earlier width-48 fork measurement.
 
 Against the same official build at `ed8b193`, **attax v3** at `de66bf5` (search
@@ -174,7 +174,7 @@ from both seats (replay-verified in full) and won **81–19** (81.0%, Wilson 95%
 0.8989 to Attax's 0.8844; Attax won on survival, clearing 7,226 lines to Cold Clear 2's
 6,229. On this TBP path the TS reference search (`ts-reference`) executed the decisions,
 which are bit-identical to the Rust engine on the verified corpora. This is a new
-measurement on a different build, width, and seed block — not a re-roll and not a
+measurement on a different build, width, and seed block, not a re-roll and not a
 same-conditions A/B against the 79–21 record.
 
 Per-seed records and generated summaries live in `bench-results/external/cc2/`,
@@ -193,7 +193,7 @@ S2 profile exists to chase, and the first S2 opponent Attax has measured against
 taken on 2026-11-18 to pin where the S2 profile stands: played in the lab
 (s2-bot-lab) over 600 games, seeds **90001–90300**, every seed played from both
 seats, against the champion's pinned WASM build under the lab protocol. Attax
-played the unified **v3** search in its S2 configuration — config O as-is — at
+played the unified **v3** search in its S2 configuration (config O as-is) at
 beam width **96**, on `main` at `6655fd7` with the Rust engine. All 600 games
 finished and none were excluded: **228 wins, 372 losses**, no draws. Attax's
 pooled attack per piece was 1.1390 to the champion's 1.2549.
@@ -211,8 +211,8 @@ protocol those games are counted as Attax wins, and they are included in the
 The width-48 row is the earlier baseline measurement (seeds 9401–9600, both seats;
 fixed driver, Φ on, veto off, hand-set weights), recorded before the width study.
 The previously listed width-96 figure (43.1% of decided games over 120 games) came
-from a different measurement — the item-101 fleet block on the pre-kick-fix tree
-(`1f41806`) with the TS core — and is not directly comparable with the baseline
+from a different measurement (the item-101 fleet block on the pre-kick-fix tree
+`1f41806` with the TS core), and is not directly comparable with the baseline
 above. Even at width 96 this is a foothold, not a win: the champion still takes
 the matchup. The baseline above is the reference point for further S2 tuning; no
 newer result is claimed yet.
@@ -226,7 +226,7 @@ rules profile scores its locks.
 The **published profile** is the default configuration: a 20-row view of the board, the
 current piece plus a 5-piece preview, beam width 96, guideline rules. (The Hoiko and clys
 results above were measured with the previous width-48 default.) The live page no longer
-runs the bot itself — since 2026-11-19 the engine is the native GPU search and no browser
+runs the bot itself; since 2026-11-19 the engine is the native GPU search and no browser
 front-end for it exists yet; the page shows the measured records and their replays.
 
 The **competition profile** widens the view to the full 40-row board, widens the
@@ -236,14 +236,14 @@ instead of a single guessed piece. It was env-gated in the TBP rig adapter
 (`ATTAX_ROWS=40`, `ATTAX_WIDTH=96`, `ATTAX_SPECULATE=1`) that drove the TS
 reference search; that adapter was removed with the CPU search on 2026-11-19, and
 the matches it played stand as records. This build is
-**attax v2** — the one that played the width-48 official Cold Clear 2 match; **attax v3**
+**attax v2** (the one that played the width-48 official Cold Clear 2 match); **attax v3**
 (below) played the width-96 matches under the same profile settings.
 
 **Attax v3** is the state `main` now carries: the unified tree. The guideline and
 S2 rulesets share one search core (developed as the unified TS core; since
 2026-11-19 it runs as the GPU engine in `gpu/`, and the TS implementation was
 removed from the repo), and the rules differences are
-carried as profile data — board size, attack table, garbage semantics — rather
+carried as profile data (board size, attack table, garbage semantics) rather
 than as separate code paths. Guideline play is unchanged from v2, so every
 guideline result above stands as measured; what v3 changes is the architecture,
 and what it adds is a working S2 side. The number is provenance, not a result
@@ -276,10 +276,10 @@ not yet produced a measurable improvement, so the baseline still stands.
 
 ## ⚡ GPU engine
 
-The search runs as a native Vulkan engine in [`gpu/`](gpu/) — the step-26 host and
+The search runs as a native Vulkan engine in [`gpu/`](gpu/): the step-26 host and
 shader set, driven from the S2 lab (`tools/s2-lab/`) in serve mode. It is the only
 engine: the TS and Rust CPU searches were removed from the repo on 2026-11-19, and
-there is **no fallback** — the lab driver probes for a usable Vulkan device at
+there is **no fallback**; the lab driver probes for a usable Vulkan device at
 startup and stops if there is none, rather than silently degrading to a path tens
 of times slower. The engine implements exactly config O (width 96, the evaluation
 tables vendored in `tools/s2-lab/` and `gpu/tables.bin`).
@@ -299,20 +299,20 @@ one difference is a value tie). The verification contract is selected-move
 agreement, not bit-identity of the full search record. The TBP adapter's
 default backend is now the persistent form (see [TBP](#tbp)).
 
-The move generator — the breadth-first search over the engine's own inputs — runs
+The move generator (the breadth-first search over the engine's own inputs) runs
 as a Vulkan compute kernel, measured on an AMD RX 6400:
 
 - **1,205,713 BFS/s**, 23.6× the previous GPU implementation (51,115 BFS/s).
 - **Equivalence, not approximation.** The kernel's output was cross-checked in full
   against the CPU reference implementation (the Rust search, since removed from
   this repo and kept in the lab PC archive): 38,611 positions, 851,287 placements
-  and 5,355,062 discoverer-key pairs — **0 mismatches**. The GPU returns exactly
+  and 5,355,062 discoverer-key pairs: **0 mismatches**. The GPU returns exactly
   what the CPU search returned.
 - At the measured 2,299 movegen calls per decision, the kernel alone converts to
   ≈ **524 decisions/s (T1)**. This is a conversion from the movegen stage, **not** a
   measured end-to-end engine rate.
 
-In the TBP arena Attax already holds the strongest measured record — official Cold
+In the TBP arena Attax already holds the strongest measured record: official Cold
 Clear 2 **81–19** and intetrigence **50–1**, both at beam width 96 under the
 fair-conditions rigs described above (played by the TS reference search, removed
 with the CPU path in 2026-11-19; see [TBP](#tbp)).
@@ -363,8 +363,8 @@ serve mode and driven by the lab driver in [`tools/s2-lab/`](tools/s2-lab/).
 The persistent form in [`persistent/`](persistent/) (`pfserve.c` plus the
 `pfl_r15_serve` kernel) serves the same protocol from a resident kernel and is
 the TBP adapter's default backend.
-It implements the unified search semantics — movegen, features, weights, beam
-search (width 96) over the current piece plus the 5-piece preview, with hold —
+It implements the unified search semantics (movegen, features, weights, beam
+search at width 96 over the current piece plus the 5-piece preview, with hold)
 with the evaluation tables vendored in `tools/s2-lab/` and `gpu/tables.bin`.
 There is no CPU implementation of the search in this repo and no fallback: with
 no usable Vulkan device the driver stops at startup.
@@ -374,20 +374,20 @@ removed from the repo on 2026-11-19 when the engine went GPU-only; the GPU
 engine is gated bit-identical to that lineage on the verified corpora. The
 removed implementation, kept here as the semantics record:
 
-- `movegen.ts` — breadth-first search over the engine's own inputs (shift, soft drop,
+- `movegen.ts`: breadth-first search over the engine's own inputs (shift, soft drop,
   rotate with first-fit SRS kicks) from the current position; returns every distinct
   resting placement and whether it can be entered by a rotation (T-spins classified with
   the engine's own function).
-- `features.ts` — eleven named board terms: height, danger (height + incoming garbage
+- `features.ts`: eleven named board terms: height, danger (height + incoming garbage
   above row 10, squared), holes, blocks over holes, rows with holes, bumpiness (plain and
   squared), row transitions, well depth, extra wells, T-slot readiness.
-- `weights.ts` — the whole policy in one table: board weights, attack reward, per-clear
+- `weights.ts`: the whole policy in one table: board weights, attack reward, per-clear
   shaping, back-to-back break penalty, wasted-T penalty.
-- `search.ts` — beam search (width 96 by default) over the current piece plus the 5-piece preview,
+- `search.ts`: beam search (width 96 by default) over the current piece plus the 5-piece preview,
   with hold. A line's value is its discounted rewards plus the board score at its end;
   the first move of the best line is played. Incoming garbage cancels against attack and
   the remainder lands under the stack, as in the engine.
-- `fighter.ts` — snapshot in, one `placeAt` move out.
+- `fighter.ts`: snapshot in, one `placeAt` move out.
 
 ## TBP
 
@@ -397,8 +397,8 @@ was removed on 2026-11-19 (Phase C) when the engine went GPU-only, and was
 later restored wired to the GPU serve host; since PR #46 its default backend
 is the persistent form (`persistent/pfserve`), with
 `ATTAX_GPU_BACKEND=vkrunner` selecting the production host instead. The TBP
-matches played by the earlier TS path — including the Cold Clear 2 records
-above, played by the TS reference search on this path — stand as measured
+matches played by the earlier TS path (including the Cold Clear 2 records
+above, played by the TS reference search on this path) stand as measured
 records.
 
 The [intetrigence match report](tbp/intetrigence-match.md) and the
