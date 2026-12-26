@@ -41,7 +41,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "pfl_r13_sub1ms.comp")
 DST = os.path.join(HERE, "pfl_r14_sub800.comp")
-EXPECTED_SHA256 = "090f1044bf19c4aed9666dd773149260da387b5f0425ec34fcdb55c156378456"
+EXPECTED_SHA256 = "53b54ed1257f6dbdd2db0dbaa33d7ab20595024fa31d937d55a4ffc9e1178d68"
 
 
 def replace_once(s: str, old: str, new: str, label: str) -> str:

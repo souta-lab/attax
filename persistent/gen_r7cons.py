@@ -27,7 +27,7 @@ import re
 BASE = "pfl_r6int2.comp"
 EXPECT = "f005f4322daaf4dda08cd0bc3ac9ef4237242caca3d72e01ce7d0b1aed1150bf"
 DST = "pfl_r7c1.comp"
-TABLES = "/home/hatch/workspace/attax-gpu-spike/opus-phase2/bpg/tables.glsl"
+TABLES = os.path.join(HERE, "tables.glsl")  # q-attax-0136: in-tree tables (README-sanctioned); spike path no longer exists
 
 raw = open(BASE, "rb").read()
 got = hashlib.sha256(raw).hexdigest()
