@@ -37,7 +37,7 @@ Usage: gen_r10c.py (writes pfl_r10s*.comp in cwd)
 import hashlib
 
 BASE = "pfl_r7c1.comp"
-EXPECT = "adc2d9a6694f3e721ec00df5243d17b368fb0174271a7bf897209e55f29b4c2e"
+EXPECT = "84d42ad85d03cfafb3b5ea2c7016d69b652b2082b6de886bad077667f35e3e8b"
 
 raw = open(BASE, "rb").read()
 got = hashlib.sha256(raw).hexdigest()

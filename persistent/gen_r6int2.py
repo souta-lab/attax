@@ -28,13 +28,13 @@ import random
 import re
 
 BASE = "pfl_r6g1.comp"
-EXPECT = "efc3f169a0cbecf8390c11b586ea226097338af3033dca1996cd659f9ae9a7d5"
+EXPECT = "f796e6d315ab9bd20dfc30d97f96c705a0c70f803f9d214dd35e5865bd89430f"
 TK1 = "pfl_r4tk1.comp"
-TK1_EXPECT = "2f4add4a266948cdadb5cba35e8549cab881df4638f8fcda02fd3b730dba4bcc"
+TK1_EXPECT = "b753edaed5af0ca23617eab28395c336c59de55e9f1c8ab43ff754c606257827"
 INT1 = "pfl_r6int1.comp"
-INT1_EXPECT = "ac32354e7df3ae63f64b7ae25f0bc2e2ea56ae2a50c1c30281f5f672ac2f3b34"
+INT1_EXPECT = "bd5c62aabfb76599619548505e0eb8a7d63448a70d5a5b077c34221fe2600bde"
 BT1_SHIPPED = "pfl_r4bt1.comp"
-BT1_EXPECT = "3acaf58a685ef5aa9be3803a0576acc40813a585c3d0b7dc33a025ce34879ee8"
+BT1_EXPECT = "6e59b780f3421023c2cfc99c0477e5c58379e553bb6b4c197a3e73b18cee1e74"
 
 # fan-in hunk, verbatim from gen_r6g1.py
 FANIN_OLD = """  if (wg == 0u && lane < nwg) {

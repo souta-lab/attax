@@ -24,7 +24,7 @@
 import hashlib
 
 BASE = "pfl_r7c1.comp"
-BASE_SHA = '294f37169bf043653a1cb27f399d870fe99e59f0557b41e897070abc813cecb8'
+BASE_SHA = '84d42ad85d03cfafb3b5ea2c7016d69b652b2082b6de886bad077667f35e3e8b'
 DST = "pfl_r11.comp"
 DST_SHA = '65ed878c358b948e75db4788d0ea9df3e0f41fb967273adc3073bbe02a5fcae2'
 

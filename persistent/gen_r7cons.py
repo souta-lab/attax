@@ -21,11 +21,14 @@
 #
 # Base pinned by sha256.
 import hashlib
+import os
 import random
 import re
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
 BASE = "pfl_r6int2.comp"
-EXPECT = "f005f4322daaf4dda08cd0bc3ac9ef4237242caca3d72e01ce7d0b1aed1150bf"
+EXPECT = "2bf1c18ad9dd8a89fa7746308dfa1f214eff0d1cd07adb88941a6f7818434721"
 DST = "pfl_r7c1.comp"
 TABLES = os.path.join(HERE, "tables.glsl")  # q-attax-0136: in-tree tables (README-sanctioned); spike path no longer exists
 
@@ -46,8 +49,9 @@ def load_tables(path):
 
 T = load_tables(TABLES)
 KX, KY, KN = T["KX"], T["KY"], T["KN"]
-assert len(KX) == 120 and len(KY) == 120 and len(KN) == 24
+assert len(KX) == 144 and len(KY) == 144 and len(KN) == 24
 MASK64 = (1 << 64) - 1
+DY0 = sum(2 << (3 * k) for k in range(18))  # q-attax-0138: dyPk 3-bit packing (dy+2), 18 slots = 54 bits
 OFFS = [1, 3, 2]  # f -> off, from the original loop
 
 
@@ -64,22 +68,22 @@ def termF(c, s, fit, wallR):
 
 
 def sim_orig(cls, rots1, r, xi, fit, wallR):
-    M = [0] * 15
+    M = [0] * 18
     NKv = [0] * 3
     srcA = srcB = 0
-    dy = 0x4444444444444444
+    dy = DY0
     for f in range(3):
         pr = (r - OFFS[f]) & 3
         kb = ((cls * 3 + f) * 4 + pr)
         nk = 0 if rots1 else KN[kb]
         NKv[f] = nk
-        kx = KX[kb * 5:kb * 5 + 5]
-        ky = KY[kb * 5:kb * 5 + 5]
-        for i in range(5):
-            k = f * 5 + i
+        kx = KX[kb * 6:kb * 6 + 6]
+        ky = KY[kb * 6:kb * 6 + 6]
+        for i in range(6):
+            k = f * 6 + i
             if i >= nk:
                 continue
-            dy = (dy & ~(0xF << (k * 4))) | ((ky[i] + 4) << (k * 4))
+            dy = (dy & ~(0x7 << (k * 3))) | ((ky[i] + 2) << (k * 3))
             sxi = xi - kx[i]
             if 0 <= sxi < 16:
                 sv = ((pr << 4) | sxi) + 1
@@ -98,8 +102,8 @@ def sim_orig(cls, rots1, r, xi, fit, wallR):
 
 # ---- specialized case data, per kb -------------------------------
 def case_data(kb):
-    kx = KX[kb * 5:kb * 5 + 5]
-    ky = KY[kb * 5:kb * 5 + 5]
+    kx = KX[kb * 6:kb * 6 + 6]
+    ky = KY[kb * 6:kb * 6 + 6]
     nk = KN[kb]
     loads = sorted({kx[j] - kx[i]
                     for i in range(nk) for j in range(i + 1)})
@@ -117,10 +121,10 @@ CASES = {kb: case_data(kb) for kb in range(24)}
 
 
 def sim_spec(cls, rots1, r, xi, fit, wallR):
-    M = [0] * 15
+    M = [0] * 18
     NKv = [0] * 3
     srcA = srcB = 0
-    dy = 0x4444444444444444
+    dy = DY0
     for f in range(3):
         pr = (r - OFFS[f]) & 3
         kb = ((cls * 3 + f) * 4 + pr)
@@ -132,8 +136,8 @@ def sim_spec(cls, rots1, r, xi, fit, wallR):
         assert cd["nk"] == nk
         kx, ky = cd["kx"], cd["ky"]
         for i in range(nk):
-            k = f * 5 + i
-            dy = (dy & ~(0xF << (k * 4))) | ((ky[i] + 4) << (k * 4))
+            k = f * 6 + i
+            dy = (dy & ~(0x7 << (k * 3))) | ((ky[i] + 2) << (k * 3))
         fv = {}
         wv = {}
         for cOff in cd["loads"]:
@@ -149,7 +153,7 @@ def sim_spec(cls, rots1, r, xi, fit, wallR):
                 tf |= (1 << s) - 1
             u[idx] = tf if 0 <= c < 16 else 0
         for i in range(nk):
-            k = f * 5 + i
+            k = f * 6 + i
             sxi = xi - kx[i]
             if 0 <= sxi < 16:
                 sv = ((pr << 4) | sxi) + 1
@@ -207,14 +211,14 @@ def emit_case(f, kb):
     cd = CASES[kb]
     kx, ky, nk = cd["kx"], cd["ky"], cd["nk"]
     out = []
-    base = f * 5
+    base = f * 6
     # dyPk: constant nibble replacement for i < nk
     mask = 0
     val = 0
     for i in range(nk):
-        pos = (base + i) * 4
-        mask |= 0xF << pos
-        val |= (ky[i] + 4) << pos
+        pos = (base + i) * 3
+        mask |= 0x7 << pos
+        val |= (ky[i] + 2) << pos
     out.append(f"g_dyPk = (g_dyPk & ~{hx(mask)}) | {hx(val)};")
     # loads: one fit load + wall bit per distinct cOff
     qof = {}
@@ -267,8 +271,8 @@ def emit_fblock(f):
     out.append(f"        int kb = ((cls * 3 + {f}) * 4 + pr);")
     out.append("        int nk = rots == 1 ? 0 : KN[kb];")
     out.append(f"        NK[{f}] = nk;")
-    for i in range(5):
-        out.append(f"        M[{f * 5 + i}] = 0ul;")
+    for i in range(6):
+        out.append(f"        M[{f * 6 + i}] = 0ul;")
     out.append("        if (nk > 0) {")
     out.append("            switch (kb) {")
     kbs = [f * 4 + pr for pr in range(4)] + \

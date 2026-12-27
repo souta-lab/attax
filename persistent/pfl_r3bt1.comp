@@ -263,7 +263,7 @@ uint posGet(uint i) { return (POSPKW(i >> 1) >> ((i & 1u) * 16u)) & 0xFFFFu; }
 uint wallAt(uint idx) { return (sWallPk[idx >> 5] >> (idx & 31u)) & 1u; }
 uint64_t g_srcPkA, g_srcPkB, g_dyPk;
 int srcOf(int k) { uint64_t pk = k < 9 ? g_srcPkA : g_srcPkB; return int((pk >> uint((k < 9 ? k : k - 9) * 7)) & 0x7Ful) - 1; }
-int dyOf(int k) { return int((g_dyPk >> uint(k * 4)) & 0xFu) - 4; }
+int dyOf(int k) { return int((g_dyPk >> uint(k * 3)) & 0x7u) - 2; }
 uint64_t ldPl(uint p, uint l) { return packUint2x32(uvec2(pool[(p * 64u + l) * 2u], pool[(p * 64u + l) * 2u + 1u])); }
 void stPl(uint p, uint l, uint64_t v) { uvec2 u = unpackUint2x32(v); pool[(p * 64u + l) * 2u] = u.x; pool[(p * 64u + l) * 2u + 1u] = u.y; }
 
@@ -551,8 +551,8 @@ void bpxMain() {
     // ---- first-fitting-kick masks, target perspective
     uint wallPk0 = sWallPk[0], wallPk1 = sWallPk[1];
     uint wallR = r == 0 ? (wallPk0 & 0xFFFFu) : r == 1 ? (wallPk0 >> 16) : r == 2 ? (wallPk1 & 0xFFFFu) : (wallPk1 >> 16);
-    uint64_t M[15]; int NK[3];
-    g_srcPkA = 0ul; g_srcPkB = 0ul; g_dyPk = 0x4444444444444444ul;
+    uint64_t M[18]; int NK[3];
+    g_srcPkA = 0ul; g_srcPkB = 0ul; g_dyPk = 0x0012492492492492ul;
     for (int f = 0; f < 3; f++) {
         int off = f == 0 ? 1 : (f == 1 ? 3 : 2);
         int pr = (r - off) & 3;
@@ -566,15 +566,16 @@ void bpxMain() {
         // expression. g_dyPk / g_srcPk updates keep the original
         // order and conditions exactly; out-of-range terms are
         // zero, as in the loop form. Values identical.
-        int kx0 = KX[kb * 5 + 0], ky0 = KY[kb * 5 + 0];
-        int kx1 = KX[kb * 5 + 1], ky1 = KY[kb * 5 + 1];
-        int kx2 = KX[kb * 5 + 2], ky2 = KY[kb * 5 + 2];
-        int kx3 = KX[kb * 5 + 3], ky3 = KY[kb * 5 + 3];
-        int kx4 = KX[kb * 5 + 4], ky4 = KY[kb * 5 + 4];
-        { int k = f * 5 + 0; M[k] = 0ul;
+        int kx0 = KX[kb * 6 + 0], ky0 = KY[kb * 6 + 0];
+        int kx1 = KX[kb * 6 + 1], ky1 = KY[kb * 6 + 1];
+        int kx2 = KX[kb * 6 + 2], ky2 = KY[kb * 6 + 2];
+        int kx3 = KX[kb * 6 + 3], ky3 = KY[kb * 6 + 3];
+        int kx4 = KX[kb * 6 + 4], ky4 = KY[kb * 6 + 4];
+        int kx5 = KX[kb * 6 + 5], ky5 = KY[kb * 6 + 5];
+        { int k = f * 6 + 0; M[k] = 0ul;
           if (0 < nk) {
             int sxi = xi - kx0;
-            g_dyPk = (g_dyPk & ~(0xFul << uint(k * 4))) | (uint64_t(ky0 + 4) << uint(k * 4));
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky0 + 2) << uint(k * 3));
             if (sxi >= 0 && sxi < 16) {
               uint sv = uint(((pr << 4) | sxi) + 1);
               if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
@@ -585,10 +586,10 @@ void bpxMain() {
               M[k] = t0;
             }
           } }
-        { int k = f * 5 + 1; M[k] = 0ul;
+        { int k = f * 6 + 1; M[k] = 0ul;
           if (1 < nk) {
             int sxi = xi - kx1;
-            g_dyPk = (g_dyPk & ~(0xFul << uint(k * 4))) | (uint64_t(ky1 + 4) << uint(k * 4));
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky1 + 2) << uint(k * 3));
             if (sxi >= 0 && sxi < 16) {
               uint sv = uint(((pr << 4) | sxi) + 1);
               if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
@@ -602,10 +603,10 @@ void bpxMain() {
               M[k] = t1 & ~(t0);
             }
           } }
-        { int k = f * 5 + 2; M[k] = 0ul;
+        { int k = f * 6 + 2; M[k] = 0ul;
           if (2 < nk) {
             int sxi = xi - kx2;
-            g_dyPk = (g_dyPk & ~(0xFul << uint(k * 4))) | (uint64_t(ky2 + 4) << uint(k * 4));
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky2 + 2) << uint(k * 3));
             if (sxi >= 0 && sxi < 16) {
               uint sv = uint(((pr << 4) | sxi) + 1);
               if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
@@ -622,10 +623,10 @@ void bpxMain() {
               M[k] = t2 & ~(t0 | t1);
             }
           } }
-        { int k = f * 5 + 3; M[k] = 0ul;
+        { int k = f * 6 + 3; M[k] = 0ul;
           if (3 < nk) {
             int sxi = xi - kx3;
-            g_dyPk = (g_dyPk & ~(0xFul << uint(k * 4))) | (uint64_t(ky3 + 4) << uint(k * 4));
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky3 + 2) << uint(k * 3));
             if (sxi >= 0 && sxi < 16) {
               uint sv = uint(((pr << 4) | sxi) + 1);
               if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
@@ -645,10 +646,10 @@ void bpxMain() {
               M[k] = t3 & ~(t0 | t1 | t2);
             }
           } }
-        { int k = f * 5 + 4; M[k] = 0ul;
+        { int k = f * 6 + 4; M[k] = 0ul;
           if (4 < nk) {
             int sxi = xi - kx4;
-            g_dyPk = (g_dyPk & ~(0xFul << uint(k * 4))) | (uint64_t(ky4 + 4) << uint(k * 4));
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky4 + 2) << uint(k * 3));
             if (sxi >= 0 && sxi < 16) {
               uint sv = uint(((pr << 4) | sxi) + 1);
               if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
@@ -671,6 +672,33 @@ void bpxMain() {
               M[k] = t4 & ~(t0 | t1 | t2 | t3);
             }
           } }
+        { int k = f * 6 + 5; M[k] = 0ul;
+          if (5 < nk) {
+            int sxi = xi - kx5;
+            g_dyPk = (g_dyPk & ~(0x7ul << uint(k * 3))) | (uint64_t(ky5 + 2) << uint(k * 3));
+            if (sxi >= 0 && sxi < 16) {
+              uint sv = uint(((pr << 4) | sxi) + 1);
+              if (k < 9) g_srcPkA |= uint64_t(sv) << uint(k * 7);
+              else g_srcPkB |= uint64_t(sv) << uint((k - 9) * 7);
+              uint64_t t0 = 0ul; { int c = sxi + kx0; uint w = 0u;
+                if (c >= 0 && c < 16) { t0 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t0 = shlS(t0, ky0); if (ky0 > 0 && w != 0u) t0 |= (1ul << uint(ky0)) - 1ul; }
+              uint64_t t1 = 0ul; { int c = sxi + kx1; uint w = 0u;
+                if (c >= 0 && c < 16) { t1 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t1 = shlS(t1, ky1); if (ky1 > 0 && w != 0u) t1 |= (1ul << uint(ky1)) - 1ul; }
+              uint64_t t2 = 0ul; { int c = sxi + kx2; uint w = 0u;
+                if (c >= 0 && c < 16) { t2 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t2 = shlS(t2, ky2); if (ky2 > 0 && w != 0u) t2 |= (1ul << uint(ky2)) - 1ul; }
+              uint64_t t3 = 0ul; { int c = sxi + kx3; uint w = 0u;
+                if (c >= 0 && c < 16) { t3 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t3 = shlS(t3, ky3); if (ky3 > 0 && w != 0u) t3 |= (1ul << uint(ky3)) - 1ul; }
+              uint64_t t4 = 0ul; { int c = sxi + kx4; uint w = 0u;
+                if (c >= 0 && c < 16) { t4 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t4 = shlS(t4, ky4); if (ky4 > 0 && w != 0u) t4 |= (1ul << uint(ky4)) - 1ul; }
+              uint64_t t5 = 0ul; { int c = sxi + kx5; uint w = 0u;
+                if (c >= 0 && c < 16) { t5 = fitGet(uint((r << 4) | c)); w = (wallR >> uint(c)) & 1u; }
+                t5 = shlS(t5, ky5); if (ky5 > 0 && w != 0u) t5 |= (1ul << uint(ky5)) - 1ul; }
+              M[k] = t5 & ~(t0 | t1 | t2 | t3 | t4);
     }
     // ---- start adjustment and seeds
     bool sfit = false;
@@ -728,7 +756,7 @@ void bpxMain() {
             uint64_t FL = xi + 1 < 16 ? sF[l + 1u] : 0ul;
             uint64_t FR = xi >= 1 ? sF[l - 1u] : 0ul;
             cand |= FL | FR;
-            for (int k = 0; k < 15; k++) {
+            for (int k = 0; k < 18; k++) {
                 int sk = srcOf(k);
                 if (sk >= 0 && M[k] != 0ul) cand |= shlK(sF[sk] & M[k], dyOf(k));
             }
@@ -751,7 +779,7 @@ void bpxMain() {
                     if (bit(FL, int(y))) key = min(key, RANK(cur, FpreL + popc64(FL & below(y))) * 8u + 0u);
                     if (bit(FR, int(y))) key = min(key, RANK(cur, FpreR + popc64(FR & below(y))) * 8u + 1u);
                     if (y >= 1u && bit(F, int(y) - 1)) key = min(key, RANK(cur, Fpre + popc64(F & below(y - 1u))) * 8u + 2u);
-                    for (int k = 0; k < 15; k++) {
+                    for (int k = 0; k < 18; k++) {
                         int sk = srcOf(k);
                         if (sk < 0) continue;
                         int ys = int(y) + dyOf(k);
@@ -798,7 +826,7 @@ void bpxMain() {
         for (int v = 6; v >= 1; v--) {
             uint64_t Sv = 0ul;
             for (int f = 0; f < 3; f++) {
-                int k = f * 5 + v - 1;
+                int k = f * 6 + v - 1;
                 int sk = srcOf(k);
                 if (v - 1 < NK[f] && sk >= 0) Sv |= shlK(sF[sk] & M[k], dyOf(k));
             }

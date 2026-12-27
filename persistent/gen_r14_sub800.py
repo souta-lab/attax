@@ -41,7 +41,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "pfl_r13_sub1ms.comp")
 DST = os.path.join(HERE, "pfl_r14_sub800.comp")
-EXPECTED_SHA256 = "53b54ed1257f6dbdd2db0dbaa33d7ab20595024fa31d937d55a4ffc9e1178d68"
+EXPECTED_SHA256 = "81fb77cc83234b8255418bfea58a51527a2ef3f0aca49bab4eeb97dad7e64f6f"
 
 
 def replace_once(s: str, old: str, new: str, label: str) -> str:
@@ -231,7 +231,7 @@ int best_tslot32(uint c[10], int len) {
         for (int v = 5; v >= 1; v--) {
             uint64_t Sv = 0ul;
             for (int f = 0; f < 3; f++) {
-                int k = f * 5 + v - 1;
+                int k = f * 6 + v - 1;
                 int sk = srcOf(k);
                 if (v - 1 < NK[f] && sk >= 0) Sv |= shlK(sF[sk] & M[k], dyOf(k));
             }
@@ -300,7 +300,7 @@ int best_tslot32(uint c[10], int len) {
             for (int v = 5; v >= 1; v--) {
                 uint64_t Sv = 0ul;
                 for (int f = 0; f < 3; f++) {
-                    int k = f * 5 + v - 1;
+                    int k = f * 6 + v - 1;
                     int sk = srcOf(k);
                     if (v - 1 < NK[f] && sk >= 0) Sv |= shlK(sF[sk] & M[k], dyOf(k));
                 }
