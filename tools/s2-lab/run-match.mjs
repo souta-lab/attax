@@ -86,10 +86,6 @@ if (engineForm !== "basic" && engineForm !== "persistent") {
   throw new Error(`expected "basic" or "persistent" in ATTAX_LAB_ENGINE, got "${engineForm}"`);
 }
 const persistent = engineForm === "persistent";
-// GPU engine startup probe: verifies the pinned assets and the device
-// before the first game. There is no fallback — a machine without a usable
-// Vulkan device stops here (Souta's ruling, 2026-11-19).
-const engineInfo = persistent ? await gpuPersistentEngineInfo() : await gpuEngineInfo();
 const opponent = values["opponent-profile"]
   ? wrapGpuDecider(
       persistent
@@ -100,6 +96,12 @@ const opponent = values["opponent-profile"]
 const attax = wrapGpuDecider(
   persistent ? await createDefaultPersistentGpuDecider() : await createDefaultGpuDecider(),
 );
+// GPU engine startup probe: verifies the pinned assets and the device
+// before the first game. Runs after decider construction so config-O
+// validation and resolved width (ATTAX_GPU_WIDTH) are established before
+// the persistent host spawns. There is no fallback — a machine without a
+// usable Vulkan device stops here (Souta's ruling, 2026-11-19).
+const engineInfo = persistent ? await gpuPersistentEngineInfo() : await gpuEngineInfo();
 const pps = ppsForCc2Parameters(parameters);
 const digest = createHash("sha256").update(canonicalize(profile)).digest("hex");
 const wasmPath =
@@ -327,7 +329,7 @@ async function play(gameIndex) {
       championProfile: profile,
       championProfileSha256: digest,
       wasmSha256,
-      attaxWidth: 96,
+      attaxWidth: attax.width,
       planCarryover,
       attaxEngine: {
         id: "gpu",

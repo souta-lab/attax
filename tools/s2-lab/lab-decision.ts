@@ -83,6 +83,8 @@ export function cellKey(cells: readonly (readonly number[])[]) {
 
 /** The decision interface run-match drives (the former attax-player decider shape). */
 export interface LabDecider {
+  /** Resolved beam width from the underlying GPU decider (resolveConfigO). */
+  readonly width: number;
   decideAsync(
     decision: PublicDecision,
     acceptRoot?: SearchInput["acceptRoot"],
@@ -101,6 +103,7 @@ export interface LabDecider {
  */
 export function wrapGpuDecider(decider: GpuDecider): LabDecider {
   return {
+    width: decider.width,
     async decideAsync(decision, acceptRoot) {
       const shared = toSharedInput({
         ...projectAttax(decision),

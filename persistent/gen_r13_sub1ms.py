@@ -274,7 +274,7 @@ float combo_raw(float base, int combo) {
         for (int v = 5; v >= 1; v--) {
             uint64_t Sv = 0ul;
             for (int f = 0; f < 3; f++) {
-                int k = f * 5 + v - 1;
+                int k = f * 6 + v - 1;
                 int sk = srcOf(k);
                 if (v - 1 < NK[f] && sk >= 0) Sv |= shlK(sF[sk] & M[k], dyOf(k));
             }

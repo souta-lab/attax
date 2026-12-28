@@ -215,11 +215,19 @@ describe("persistent gpu decider: config-O refusal parity", () => {
   test("divergences are listed: width and solvency", async () => {
     clearEnv();
     process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
-    await expect(createPersistentGpuAttaxDecider(tempProfile({ width: 48 }))).rejects.toThrow(
-      "beam width is 48",
+    await expect(createPersistentGpuAttaxDecider(tempProfile({ width: 128 }))).rejects.toThrow(
+      "beam width is 128",
     );
     process.env.ATTAX_S2_SOLVENCY = "1";
     await expect(createPersistentGpuAttaxDecider()).rejects.toThrow("solvency is ON");
+  });
+
+  test("registered width 192 is accepted (q-attax-0120)", async () => {
+    clearEnv();
+    process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
+    const decider = await createPersistentGpuAttaxDecider(tempProfile({ width: 192 }));
+    expect(() => decider.decide(baseInput(), {})).toThrow("async-only");
+    decider.close();
   });
 
   test("config O constructs; sync decide is refused as async-only", async () => {

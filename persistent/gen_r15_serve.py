@@ -14,7 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "pfl_r14_sub800.comp")
 DST = os.path.join(HERE, "pfl_r15_serve.comp")
-EXPECTED_SHA256 = "c221180bf44ca2d6745431200ce2c60db29d5207ca13cf1e7fdc149c829074db"
+EXPECTED_SHA256 = "bd4120b9b1f6baf757eed3ea0d6e592d8db348cff1d88d3594f77613dbc22321"
 
 
 def replace_once(s: str, old: str, new: str, label: str) -> str:
@@ -681,7 +681,7 @@ void stageS1b(uint ply, uint nPlies) {
         float acc = sReward + sScale * (rw - tabf(170) * float(danger));
 
         float phiEx = (!isGL && tabf(177) != 0.0) ? stock_phi(dchain, combo, pending, feat_maxh, tslot, wellDepth, sMult) : 0.0;
-        float b2bState = (!isGL && tabf(171) != 0.0 && dchain >= 1) ? tabf(171) : 0.0;
+        float b2bState = (!isGL && tabf(171) != 0.0 && dchain >= 3) ? tabf(171) : 0.0;
         float dot = float(feat_maxh) * tabf(145) + float(danger) * tabf(146)
             + float(holes) * tabf(147) + float(holeCover) * tabf(148)
             + float(holeRows) * tabf(149) + float(bump) * tabf(150)
@@ -765,6 +765,267 @@ void stageS1b(uint ply, uint nPlies) {
     # 7. Update prodSelectTop96: childBase = 0u (coff is already 0..nch-1)
     s = replace_once(s, "  uint childBase = plyCB(ply);", "  uint childBase = 0u;", "sel_cb0")
 
+    # 7b. q-attax-0120 width parameterization (disp-attax0118-0024 RESULT sections 2-4):
+    # PCU 16B -> 20B with a width word; g_width global; SELB relocated
+    # 188672 -> 196608 (old capacity 128 words overflows at width 192;
+    # 196608 sits after ROOT_INFO's used range, before CHILD_ST 262144).
+    s = replace_once(
+        s,
+        "layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin; } pcu;",
+        "layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin; uint width; } pcu;",
+        "pcu_width",
+    )
+    s = replace_once(
+        s,
+        "uint g_nwg, g_gsize, g_flags, g_spin;",
+        "uint g_nwg, g_gsize, g_flags, g_spin, g_width;",
+        "g_width_global",
+    )
+    s = replace_once(s, "#define SELB    188672u", "#define SELB    196608u", "selb_reloc")
+
+    # 7c. Replace the S3 selection body (inherited verbatim from r14) with
+    # prodSelectTopK + bitonic256_4w (disp RESULT sections 2-3). Slice
+    # replacement between the S3 header comment and the S4a marker, the
+    # same technique patch 6 uses for stageS1b.
+    s3_start = s.index("// ---- S3: 1-shot FP32 TOUCHED-slot Top-96")
+    s3_end = s.index("// ---- S4a: materialization")
+    new_s3 = """// ---- S3: 1-shot FP32 TOUCHED-slot Top-K (K = g_width, 96 or 192; q-attax-0120) ----
+// bitonic256_4w: 1 lane holds 4 elements (indices lane / +64 / +128 / +192),
+// 256 slots padded with sentinels (k=0, o=0xFFFFFFFF), which btPrecedes2
+// sorts last. K<=32 steps are subgroup shuffles; the j=32 step stages one
+// register at a time through pool[0..127], so pool[448] is NOT grown and
+// LDS usage is unchanged from bitonic128_2w.
+void bt4One(inout uint kx, inout uint ox, uint base, uint K, uint J) {
+  uint lane = gl_LocalInvocationIndex;
+  uint pk = subgroupShuffleXor(kx, J); uint po = subgroupShuffleXor(ox, J);
+  bool wantHi = ((lane & J) != 0u) != (((base + lane) & K) != 0u);
+  if (wantHi ? btPrecedes2(kx, ox, pk, po) : btPrecedes2(pk, po, kx, ox)) { kx = pk; ox = po; }
+}
+void bt4PoolOne(inout uint kx, inout uint ox, uint base, uint K) {
+  uint lane = gl_LocalInvocationIndex;
+  pool[lane] = kx; pool[64u + lane] = ox;
+  barrier();
+  uint pl = lane ^ 32u;
+  uint pk = pool[pl]; uint po = pool[64u + pl];
+  bool wantHi = ((lane & 32u) != 0u) != (((base + lane) & K) != 0u);
+  if (wantHi ? btPrecedes2(kx, ox, pk, po) : btPrecedes2(pk, po, kx, ox)) { kx = pk; ox = po; }
+  barrier();
+}
+void bt4Xchg(inout uint kX, inout uint oX, inout uint kY, inout uint oY) {
+  if (btPrecedes2(kY, oY, kX, oX)) { uint t = kX; kX = kY; kY = t; t = oX; oX = oY; oY = t; }
+}
+void bitonic256_4w(inout uint kA, inout uint oA, inout uint kB, inout uint oB,
+                   inout uint kC, inout uint oC, inout uint kD, inout uint oD) {
+  // K = 2..32: shuffle steps inside each 64-element register block
+  bt4One(kA, oA, 0u, 2u, 1u); bt4One(kB, oB, 64u, 2u, 1u); bt4One(kC, oC, 128u, 2u, 1u); bt4One(kD, oD, 192u, 2u, 1u);
+  bt4One(kA, oA, 0u, 4u, 2u); bt4One(kB, oB, 64u, 4u, 2u); bt4One(kC, oC, 128u, 4u, 2u); bt4One(kD, oD, 192u, 4u, 2u);
+  bt4One(kA, oA, 0u, 4u, 1u); bt4One(kB, oB, 64u, 4u, 1u); bt4One(kC, oC, 128u, 4u, 1u); bt4One(kD, oD, 192u, 4u, 1u);
+  bt4One(kA, oA, 0u, 8u, 4u); bt4One(kB, oB, 64u, 8u, 4u); bt4One(kC, oC, 128u, 8u, 4u); bt4One(kD, oD, 192u, 8u, 4u);
+  bt4One(kA, oA, 0u, 8u, 2u); bt4One(kB, oB, 64u, 8u, 2u); bt4One(kC, oC, 128u, 8u, 2u); bt4One(kD, oD, 192u, 8u, 2u);
+  bt4One(kA, oA, 0u, 8u, 1u); bt4One(kB, oB, 64u, 8u, 1u); bt4One(kC, oC, 128u, 8u, 1u); bt4One(kD, oD, 192u, 8u, 1u);
+  bt4One(kA, oA, 0u, 16u, 8u); bt4One(kB, oB, 64u, 16u, 8u); bt4One(kC, oC, 128u, 16u, 8u); bt4One(kD, oD, 192u, 16u, 8u);
+  bt4One(kA, oA, 0u, 16u, 4u); bt4One(kB, oB, 64u, 16u, 4u); bt4One(kC, oC, 128u, 16u, 4u); bt4One(kD, oD, 192u, 16u, 4u);
+  bt4One(kA, oA, 0u, 16u, 2u); bt4One(kB, oB, 64u, 16u, 2u); bt4One(kC, oC, 128u, 16u, 2u); bt4One(kD, oD, 192u, 16u, 2u);
+  bt4One(kA, oA, 0u, 16u, 1u); bt4One(kB, oB, 64u, 16u, 1u); bt4One(kC, oC, 128u, 16u, 1u); bt4One(kD, oD, 192u, 16u, 1u);
+  bt4One(kA, oA, 0u, 32u, 16u); bt4One(kB, oB, 64u, 32u, 16u); bt4One(kC, oC, 128u, 32u, 16u); bt4One(kD, oD, 192u, 32u, 16u);
+  bt4One(kA, oA, 0u, 32u, 8u); bt4One(kB, oB, 64u, 32u, 8u); bt4One(kC, oC, 128u, 32u, 8u); bt4One(kD, oD, 192u, 32u, 8u);
+  bt4One(kA, oA, 0u, 32u, 4u); bt4One(kB, oB, 64u, 32u, 4u); bt4One(kC, oC, 128u, 32u, 4u); bt4One(kD, oD, 192u, 32u, 4u);
+  bt4One(kA, oA, 0u, 32u, 2u); bt4One(kB, oB, 64u, 32u, 2u); bt4One(kC, oC, 128u, 32u, 2u); bt4One(kD, oD, 192u, 32u, 2u);
+  bt4One(kA, oA, 0u, 32u, 1u); bt4One(kB, oB, 64u, 32u, 1u); bt4One(kC, oC, 128u, 32u, 1u); bt4One(kD, oD, 192u, 32u, 1u);
+  // K = 64: j=32 via pool (per register), then shuffle steps
+  bt4PoolOne(kA, oA, 0u, 64u); bt4PoolOne(kB, oB, 64u, 64u); bt4PoolOne(kC, oC, 128u, 64u); bt4PoolOne(kD, oD, 192u, 64u);
+  bt4One(kA, oA, 0u, 64u, 16u); bt4One(kB, oB, 64u, 64u, 16u); bt4One(kC, oC, 128u, 64u, 16u); bt4One(kD, oD, 192u, 64u, 16u);
+  bt4One(kA, oA, 0u, 64u, 8u); bt4One(kB, oB, 64u, 64u, 8u); bt4One(kC, oC, 128u, 64u, 8u); bt4One(kD, oD, 192u, 64u, 8u);
+  bt4One(kA, oA, 0u, 64u, 4u); bt4One(kB, oB, 64u, 64u, 4u); bt4One(kC, oC, 128u, 64u, 4u); bt4One(kD, oD, 192u, 64u, 4u);
+  bt4One(kA, oA, 0u, 64u, 2u); bt4One(kB, oB, 64u, 64u, 2u); bt4One(kC, oC, 128u, 64u, 2u); bt4One(kD, oD, 192u, 64u, 2u);
+  bt4One(kA, oA, 0u, 64u, 1u); bt4One(kB, oB, 64u, 64u, 1u); bt4One(kC, oC, 128u, 64u, 1u); bt4One(kD, oD, 192u, 64u, 1u);
+  // K = 128: j=64 register exchange (A<->B, C<->D), j=32 via pool, then shuffles
+  bt4Xchg(kA, oA, kB, oB); bt4Xchg(kC, oC, kD, oD);
+  bt4PoolOne(kA, oA, 0u, 128u); bt4PoolOne(kB, oB, 64u, 128u); bt4PoolOne(kC, oC, 128u, 128u); bt4PoolOne(kD, oD, 192u, 128u);
+  bt4One(kA, oA, 0u, 128u, 16u); bt4One(kB, oB, 64u, 128u, 16u); bt4One(kC, oC, 128u, 128u, 16u); bt4One(kD, oD, 192u, 128u, 16u);
+  bt4One(kA, oA, 0u, 128u, 8u); bt4One(kB, oB, 64u, 128u, 8u); bt4One(kC, oC, 128u, 128u, 8u); bt4One(kD, oD, 192u, 128u, 8u);
+  bt4One(kA, oA, 0u, 128u, 4u); bt4One(kB, oB, 64u, 128u, 4u); bt4One(kC, oC, 128u, 128u, 4u); bt4One(kD, oD, 192u, 128u, 4u);
+  bt4One(kA, oA, 0u, 128u, 2u); bt4One(kB, oB, 64u, 128u, 2u); bt4One(kC, oC, 128u, 128u, 2u); bt4One(kD, oD, 192u, 128u, 2u);
+  bt4One(kA, oA, 0u, 128u, 1u); bt4One(kB, oB, 64u, 128u, 1u); bt4One(kC, oC, 128u, 128u, 1u); bt4One(kD, oD, 192u, 128u, 1u);
+  // K = 256: j=128 exchange (A<->C, B<->D), j=64 exchange (A<->B, C<->D), j=32 via pool, then shuffles
+  bt4Xchg(kA, oA, kC, oC); bt4Xchg(kB, oB, kD, oD);
+  bt4Xchg(kA, oA, kB, oB); bt4Xchg(kC, oC, kD, oD);
+  bt4PoolOne(kA, oA, 0u, 256u); bt4PoolOne(kB, oB, 64u, 256u); bt4PoolOne(kC, oC, 128u, 256u); bt4PoolOne(kD, oD, 192u, 256u);
+  bt4One(kA, oA, 0u, 256u, 16u); bt4One(kB, oB, 64u, 256u, 16u); bt4One(kC, oC, 128u, 256u, 16u); bt4One(kD, oD, 192u, 256u, 16u);
+  bt4One(kA, oA, 0u, 256u, 8u); bt4One(kB, oB, 64u, 256u, 8u); bt4One(kC, oC, 128u, 256u, 8u); bt4One(kD, oD, 192u, 256u, 8u);
+  bt4One(kA, oA, 0u, 256u, 4u); bt4One(kB, oB, 64u, 256u, 4u); bt4One(kC, oC, 128u, 256u, 4u); bt4One(kD, oD, 192u, 256u, 4u);
+  bt4One(kA, oA, 0u, 256u, 2u); bt4One(kB, oB, 64u, 256u, 2u); bt4One(kC, oC, 128u, 256u, 2u); bt4One(kD, oD, 192u, 256u, 2u);
+  bt4One(kA, oA, 0u, 256u, 1u); bt4One(kB, oB, 64u, 256u, 1u); bt4One(kC, oC, 128u, 256u, 1u); bt4One(kD, oD, 192u, 256u, 1u);
+}
+
+bool prodSelectTopK(uint ply, inout uint bk) {
+  uint wg = gl_WorkGroupID.x;
+  uint lane = gl_LocalInvocationIndex;
+  uint tid = wg * 64u + lane;
+  uint tt = g_nwg * 64u;
+  uint childBase = 0u;
+  uint k = g_width;
+  uint nReps = state.u[STATS + ST_NTOUCH];
+
+  if (nReps == 0u) {
+    if (wg == 0u && lane == 0u) {
+      state.u[STATS + ST_NSEL] = 0u;
+      h_nAlive = 0u; h_nReps = 0u; h_nSel = 0u; h_nEval = 0u; h_rounds = 0u;
+    }
+    return false;
+  }
+
+  if (nReps <= k) {
+    if (wg == 0u) {
+      uint kA = 0u, oA = 0xFFFFFFFFu, kB = 0u, oB = 0xFFFFFFFFu;
+      uint kC = 0u, oC = 0xFFFFFFFFu, kD = 0u, oD = 0xFFFFFFFFu;
+      if (lane < nReps) {
+        uint slot = state.u[TABMETA + lane];
+        uint64_t pk = tabord.v[slot];
+        kA = uint(pk >> 32); oA = 0xFFFFFFFFu - uint(pk);
+      }
+      if ((lane + 64u) < nReps) {
+        uint slot = state.u[TABMETA + lane + 64u];
+        uint64_t pk = tabord.v[slot];
+        kB = uint(pk >> 32); oB = 0xFFFFFFFFu - uint(pk);
+      }
+      if ((lane + 128u) < nReps) {
+        uint slot = state.u[TABMETA + lane + 128u];
+        uint64_t pk = tabord.v[slot];
+        kC = uint(pk >> 32); oC = 0xFFFFFFFFu - uint(pk);
+      }
+      if ((lane + 192u) < nReps) {
+        uint slot = state.u[TABMETA + lane + 192u];
+        uint64_t pk = tabord.v[slot];
+        kD = uint(pk >> 32); oD = 0xFFFFFFFFu - uint(pk);
+      }
+      bitonic256_4w(kA, oA, kB, oB, kC, oC, kD, oD);
+      if (lane < nReps) state.u[SELB + lane] = childBase + oA;
+      if ((lane + 64u) < nReps) state.u[SELB + lane + 64u] = childBase + oB;
+      if ((lane + 128u) < nReps) state.u[SELB + lane + 128u] = childBase + oC;
+      if ((lane + 192u) < nReps) state.u[SELB + lane + 192u] = childBase + oD;
+      if (lane == 0u) {
+        state.u[STATS + ST_NSEL] = nReps;
+        h_nAlive = 0u; h_nReps = nReps; h_nSel = nReps; h_nEval = nReps; h_rounds = 1u;
+      }
+    }
+    return false;
+  }
+
+  uint myMaxBin = 0u;
+  for (uint i = tid; i < nReps; i += tt) {
+    uint slot = state.u[TABMETA + i];
+    uint vord32 = uint(tabord.v[slot] >> 32);
+    uint bin = floatBucket12_f32(vord32);
+    atomicAdd(state.u[PB_HIST + bin], 1u);
+    myMaxBin = max(myMaxBin, bin);
+  }
+  uint sgMax = subgroupMax(myMaxBin);
+  if (gl_SubgroupInvocationID == 0u && sgMax > 0u) atomicMax(state.u[STATS + ST_PB_PREVBIN], sgMax);
+  if (gbar(bk++)) return true;
+
+  int startBlk = int(state.u[STATS + ST_PB_PREVBIN] >> 6);
+  uint acc = 0u;
+  for (int blk = startBlk; blk >= 0; blk -= 2) {
+    uint h0 = state.u[PB_HIST + uint(blk) * 64u + lane];
+    uint h1 = (blk > 0) ? state.u[PB_HIST + uint(blk - 1) * 64u + lane] : 0u;
+    uint bsum0 = wg64Add(h0);
+    if (acc + bsum0 >= k) {
+      uint incl = wg64InclusiveAdd(h0);
+      uint greater = acc + (bsum0 - incl);
+      if (greater < k && k <= greater + h0) wg_tmp[2] = uint(blk) * 64u + lane;
+      break;
+    }
+    acc += bsum0;
+    uint bsum1 = wg64Add(h1);
+    if (acc + bsum1 >= k) {
+      uint incl = wg64InclusiveAdd(h1);
+      uint greater = acc + (bsum1 - incl);
+      if (greater < k && k <= greater + h1) wg_tmp[2] = uint(blk - 1) * 64u + lane;
+      break;
+    }
+    acc += bsum1;
+  }
+  barrier();
+  uint tbin = wg_tmp[2];
+
+  for (uint i = tid; i < nReps; i += tt) {
+    uint slot = state.u[TABMETA + i];
+    uint64_t pk = tabord.v[slot];
+    uint vord32 = uint(pk >> 32);
+    uint bin = floatBucket12_f32(vord32);
+    if (bin > tbin) {
+      uint cs = atomicAdd(state.u[STATS + ST_CAND], 1u);
+      state.u[CAND_OFF + cs * 2u + 0u] = vord32;
+      state.u[CAND_OFF + cs * 2u + 1u] = 0xFFFFFFFFu - uint(pk);
+    } else if (bin == tbin) {
+      uint cs = atomicAdd(state.u[STATS + ST_PB_NCAND], 1u);
+      state.u[CHUNKB + cs * 2u + 0u] = vord32;
+      state.u[CHUNKB + cs * 2u + 1u] = 0xFFFFFFFFu - uint(pk);
+    }
+  }
+  if (gbar(bk++)) return true;
+
+  if (wg == 0u) {
+    uint nGt = state.u[STATS + ST_CAND];
+    uint nEq = state.u[STATS + ST_PB_NCAND];
+    uint tot0 = nGt + nEq;
+    uint kA = 0u, oA = 0xFFFFFFFFu, kB = 0u, oB = 0xFFFFFFFFu;
+    uint kC = 0u, oC = 0xFFFFFFFFu, kD = 0u, oD = 0xFFFFFFFFu;
+    // Initial load: combined (gt ++ eq) sequence into A/B/C/D at
+    // indices lane / +64 / +128 / +192 (sentinels beyond tot0).
+    if (lane < nGt) {
+      kA = state.u[CAND_OFF + lane * 2u]; oA = state.u[CAND_OFF + lane * 2u + 1u];
+    } else if (lane < tot0) {
+      uint ci = lane - nGt;
+      kA = state.u[CHUNKB + ci * 2u]; oA = state.u[CHUNKB + ci * 2u + 1u];
+    }
+    uint idxB = lane + 64u;
+    if (idxB < nGt) {
+      kB = state.u[CAND_OFF + idxB * 2u]; oB = state.u[CAND_OFF + idxB * 2u + 1u];
+    } else if (idxB < tot0) {
+      uint ci = idxB - nGt;
+      kB = state.u[CHUNKB + ci * 2u]; oB = state.u[CHUNKB + ci * 2u + 1u];
+    }
+    uint idxC = lane + 128u;
+    if (idxC < nGt) {
+      kC = state.u[CAND_OFF + idxC * 2u]; oC = state.u[CAND_OFF + idxC * 2u + 1u];
+    } else if (idxC < tot0) {
+      uint ci = idxC - nGt;
+      kC = state.u[CHUNKB + ci * 2u]; oC = state.u[CHUNKB + ci * 2u + 1u];
+    }
+    uint idxD = lane + 192u;
+    if (idxD < nGt) {
+      kD = state.u[CAND_OFF + idxD * 2u]; oD = state.u[CAND_OFF + idxD * 2u + 1u];
+    } else if (idxD < tot0) {
+      uint ci = idxD - nGt;
+      kD = state.u[CHUNKB + ci * 2u]; oD = state.u[CHUNKB + ci * 2u + 1u];
+    }
+    bitonic256_4w(kA, oA, kB, oB, kC, oC, kD, oD);
+    // Stream the remaining eq candidates 64 at a time through D and
+    // re-sort; after each pass the registers hold the sorted top-256,
+    // so the top-k prefix is preserved (generalizes the 128 form).
+    uint eqLoaded = (tot0 > 256u) ? (256u - nGt) : nEq;
+    for (uint base = eqLoaded; base < nEq; base += 64u) {
+      uint ci = base + lane;
+      if (ci < nEq) { kD = state.u[CHUNKB + ci * 2u]; oD = state.u[CHUNKB + ci * 2u + 1u]; }
+      else { kD = 0u; oD = 0xFFFFFFFFu; }
+      bitonic256_4w(kA, oA, kB, oB, kC, oC, kD, oD);
+    }
+    if (lane < k) state.u[SELB + lane] = childBase + oA;
+    if ((lane + 64u) < k) state.u[SELB + lane + 64u] = childBase + oB;
+    if ((lane + 128u) < k) state.u[SELB + lane + 128u] = childBase + oC;
+    if (lane == 0u) {
+      state.u[STATS + ST_NSEL] = k;
+      h_nAlive = 0u; h_nReps = nReps; h_nSel = k; h_nEval = nReps; h_rounds = 1u;
+    }
+  }
+  return false;
+}
+
+"""
+    s = s[:s3_start] + new_s3 + s[s3_end:]
+
     # 8. Replace matStage, stageS1, and main() with live search loop + final serve block writer
     old_tail = s[s.index("// ---- S4a: materialization"):]
     new_tail = """// ---- S4: Fused Materialization + Next-Ply PSTATE Instance Builder (ALL 96 WGs in parallel! Zero gbar(B0a)!) ----
@@ -776,8 +1037,9 @@ void matStage(uint ply, uint nPlies) {
   int seq_len = int(uni.u[81]);
   bool hasNextPly = (ply + 1u < nPlies);
 
-  // Step 1: Every WG computes nopts[0..nSel-1] and prefix-sum first[0..nSel-1] in LDS pool[0..95]
-  uint no0 = 0u, no1 = 0u;
+  // Step 1: Every WG computes nopts[0..nSel-1] and prefix-sum first[0..nSel-1] in LDS pool[0..191]
+  // (q-attax-0120: 3 chunks of 64 for widths up to 192; was 2 chunks / pool[0..95] at width 96)
+  uint no0 = 0u, no1 = 0u, no2 = 0u;
   if (lane < nSel) {
     uint coff = state.u[SELB + lane];
     uint m12 = state.u[CHILD_ST + coff * 16u + 12u];
@@ -825,13 +1087,40 @@ void matStage(uint ply, uint nPlies) {
       recordBeamBest(root_id, vord32, depth);
     }
   }
+  uint bi2 = lane + 128u;
+  if (bi2 < nSel) {
+    uint coff = state.u[SELB + bi2];
+    uint m12 = state.u[CHILD_ST + coff * 16u + 12u];
+    int nxt = int(m12 & 0xFFu);
+    int hold = bitfieldExtract(int(m12), 8, 8);
+    if (hasNextPly && nxt < seq_len) {
+      int cur = int(uni.u[82 + nxt]);
+      no2 = 1u;
+      if (hold < 0) {
+        if (nxt + 1 < seq_len && int(uni.u[82 + nxt + 1]) != cur) no2 = 2u;
+      } else if (hold != cur) {
+        no2 = 2u;
+      }
+    }
+    if (wg == 0u) {
+      uint depth = (m12 >> 24) & 0xFFu;
+      uint root_id = state.u[CHILD_ST + coff * 16u + 15u];
+      uint vbits = state.u[CHILD_VBITS + coff];
+      uint vord32 = (vbits >> 31) != 0u ? ~vbits : (vbits | 0x80000000u);
+      if (nxt >= seq_len) recordLeafBest(root_id, vord32, depth);
+      recordBeamBest(root_id, vord32, depth);
+    }
+  }
   uint p0 = wg64ExclusiveAdd(no0);
   uint tot0 = wg64Add(no0);
   uint p1 = wg64ExclusiveAdd(no1);
   uint tot1 = wg64Add(no1);
-  uint totalInst = tot0 + tot1;
+  uint p2 = wg64ExclusiveAdd(no2);
+  uint tot2 = wg64Add(no2);
+  uint totalInst = tot0 + tot1 + tot2;
   pool[lane] = p0 | (no0 << 16);
-  if (lane < 32u) pool[64u + lane] = (tot0 + p1) | (no1 << 16);
+  pool[64u + lane] = (tot0 + p1) | (no1 << 16);
+  pool[128u + lane] = (tot0 + tot1 + p2) | (no2 << 16);
   barrier();
 
   if (wg == 0u && lane == 0u) {
@@ -994,6 +1283,7 @@ void main() {
   g_gsize = pcu.gsize;
   g_flags = pcu.flags;
   g_spin = pcu.spin;
+  g_width = pcu.width;
   uint wg = gl_WorkGroupID.x;
   uint lane = gl_LocalInvocationIndex;
   uint nPlies = MAXPLY;
@@ -1019,7 +1309,7 @@ void main() {
     stageS1b(ply, nPlies);
     if (gbar(bk++)) return; // B1b (BX + eval + dedupeA done)
 
-    if (prodSelectTop96(ply, bk)) return;
+    if (prodSelectTopK(ply, bk)) return;
     if (gbar(bk++)) return; // X2 (SELB published)
 
     matStage(ply, nPlies);
@@ -1078,6 +1368,150 @@ void main() {
 }
 """
     s = replace_once(s, old_tail, new_tail, "tail")
+
+    # 9. q-attax-0122: fix the 5 defects found by qp-attax0119-0052 RESULT sec.4
+    # and re-layout the state buffer for width=192 / totalInst<=384.
+    # (1) bitonic256_4w K=128 stage: the C/D pair must be exchanged in
+    #     descending order (second half is descending), i.e.
+    #     bt4Xchg(kD, oD, kC, oC), not bt4Xchg(kC, oC, kD, oD).
+    s = replace_once(
+        s,
+        "bt4Xchg(kA, oA, kB, oB); bt4Xchg(kC, oC, kD, oD);\n"
+        "  bt4PoolOne(kA, oA, 0u, 128u);",
+        "bt4Xchg(kA, oA, kB, oB); bt4Xchg(kD, oD, kC, oC);\n"
+        "  bt4PoolOne(kA, oA, 0u, 128u);",
+        "bt4_k128_dir",
+    )
+    # (2)+(3)+(5) State layout v2 (all offsets in 32-bit words):
+    #   TABFP  0      65536 words = 32768 u64 slots (was 16384: at width 192
+    #                 a ply can touch up to 24576 unique children, so the
+    #                 16384-slot dedupe table saturates; load <= 75% now)
+    #   TABORD 65536  65536 words = 32768 u64 slots
+    #   TABMETA 131072 32768 words (>= max touches 24576)
+    #   ... all pre-child regions shifted by +65536 ...
+    #   SELB   259072 256 words, dedicated: no longer aliases the
+    #                 ROOT_BEST/BEAM_BEST u64 area (old 196608 collided).
+    #   ROOT_BEST/BEAM_BEST u64 indices re-based onto the free alias gap
+    #                 294912..295936 (tabord base is now 65536 words).
+    #   CHILD_ST  327680 393216 words = 24576 children x 16 words
+    #                 (hard bound: totalInst<=384 x <=64 children/inst)
+    #   CHILD_PLC 720896 24576 words = 384 inst x 64
+    #   CHILD_VBITS 745472 24576 words
+    #   STATE_WORDS (host) = 770048.
+    old_layout = """#define TABFP   0u
+#define TABORD  32768u
+#define TABMETA 65536u
+#define SLOTOF  98304u
+#define EVALCH  106496u
+#define REPSGEN 114688u
+#define REPSORD 122880u
+#define PREFIXB 139264u
+#define CHUNKB  147456u
+#define EVLIST  155648u
+#define EVORD   172032u
+#define STATS   188416u
+#define MMU_OFF 188480u
+#define MMV_OFF 188544u
+#define SURVCNT_OFF 188608u
+#define SELB    196608u"""
+    new_layout = """#define TABFP   0u
+#define TABORD  65536u
+#define TABMETA 131072u
+#define SLOTOF  163840u
+#define EVALCH  172032u
+#define REPSGEN 180224u
+#define REPSORD 188416u
+#define PREFIXB 204800u
+#define CHUNKB  212992u
+#define EVLIST  221184u
+#define EVORD   237568u
+#define STATS   253952u
+#define MMU_OFF 254016u
+#define MMV_OFF 254080u
+#define SURVCNT_OFF 254144u
+#define SELB    259072u"""
+    s = replace_once(s, old_layout, new_layout, "layout_v2")
+    s = replace_once(s, "#define TOUCHED   188800u", "#define TOUCHED   254336u", "touched_v2")
+    s = replace_once(s, "#define PFXIDX 188800u", "#define PFXIDX 254336u", "pfxidx_v2")
+    s = replace_once(s, "#define BEAM_A    189440u", "#define BEAM_A    254976u", "beam_a_v2")
+    s = replace_once(s, "#define BEAM_B    190976u", "#define BEAM_B    256512u", "beam_b_v2")
+    s = replace_once(s, "#define ROOT_INFO 192512u", "#define ROOT_INFO 258048u", "root_info_v2")
+    s = replace_once(s, "#define ROOT_BEST_U64 81920u", "#define ROOT_BEST_U64 114688u", "root_best_v2")
+    s = replace_once(s, "#define BEAM_BEST_U64 82176u", "#define BEAM_BEST_U64 114944u", "beam_best_v2")
+    s = replace_once(s, "#define CHILD_ST    262144u", "#define CHILD_ST    327680u", "child_st_v2")
+    s = replace_once(s, "#define CHILD_PLC   458752u", "#define CHILD_PLC   720896u", "child_plc_v2")
+    s = replace_once(s, "#define CHILD_VBITS 471040u", "#define CHILD_VBITS 745472u", "child_vbits_v2")
+    # (5) dedupe tables 16384 -> 32768 slots: reset range, hash mask, probe cap.
+    s = replace_once(
+        s,
+        "for (uint i = tid; i < 16384u; i += tt) {",
+        "for (uint i = tid; i < 32768u; i += tt) {",
+        "tab_reset_v2",
+    )
+    for old_h, new_h, cnt in (
+        ("& 16383u", "& 32767u", 2),
+        ("it <= 16383u", "it <= 32767u", 1),
+    ):
+        if s.count(old_h) != cnt:
+            sys.exit(f"ERROR [tab_hash_v2]: expected {cnt} of {old_h!r}, found {s.count(old_h)}")
+        s = s.replace(old_h, new_h)
+    # (4) CHILD_PLC packing: instLocal<<24 wraps for instLocal>=256 and
+    #     corrupts the packed word's high byte; the only reader masks the
+    #     word with 0x00FFFFFF and re-derives instLocal by binary search,
+    #     so the (now redundant) high-byte field is dropped entirely.
+    s = replace_once(
+        s,
+        "state.u[CHILD_PLC + baseOff + pos] = r_plc | (instLocal << 24);",
+        "state.u[CHILD_PLC + baseOff + pos] = r_plc;",
+        "child_plc_pack_v2",
+    )
+    # (3b) stageS1b prefix sum: 3 chunks covered ni<=192 only; totalInst can
+    #      reach 384 at width 192, so extend to 6 chunks (pool[448] fits
+    #      pool[0..384]).
+    s = replace_once(
+        s,
+        """    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 256u + lane + 128u] : 0u;
+    uint p2 = wg64ExclusiveAdd(c2);
+    uint tot2 = wg64Add(c2);
+    pool[128u + lane] = tot0 + tot1 + p2;
+    uint nch = tot0 + tot1 + tot2;""",
+        """    uint c2 = (lane + 128u < ni) ? state.u[REPSGEN + 256u + lane + 128u] : 0u;
+    uint p2 = wg64ExclusiveAdd(c2);
+    uint tot2 = wg64Add(c2);
+    pool[128u + lane] = tot0 + tot1 + p2;
+    uint c3 = (lane + 192u < ni) ? state.u[REPSGEN + 256u + lane + 192u] : 0u;
+    uint p3 = wg64ExclusiveAdd(c3);
+    uint tot3 = wg64Add(c3);
+    pool[192u + lane] = tot0 + tot1 + tot2 + p3;
+    uint c4 = (lane + 256u < ni) ? state.u[REPSGEN + 256u + lane + 256u] : 0u;
+    uint p4 = wg64ExclusiveAdd(c4);
+    uint tot4 = wg64Add(c4);
+    pool[256u + lane] = tot0 + tot1 + tot2 + tot3 + p4;
+    uint c5 = (lane + 320u < ni) ? state.u[REPSGEN + 256u + lane + 320u] : 0u;
+    uint p5 = wg64ExclusiveAdd(c5);
+    uint tot5 = wg64Add(c5);
+    pool[320u + lane] = tot0 + tot1 + tot2 + tot3 + tot4 + p5;
+    uint nch = tot0 + tot1 + tot2 + tot3 + tot4 + tot5;""",
+        "s1b_prefix6",
+    )
+    # (4) q-attax-0125: REPSGEN root_id / sNChild array collision at width
+    #     192. matStage writes per-instance root ids at REPSGEN + instLocal
+    #     (instLocal < totalInst <= 384 at width 192), while stageS1 writes
+    #     per-instance child counts at REPSGEN + 256 + instLocal and
+    #     stageS1b reads both in the same ply. Once totalInst > 256, the
+    #     sNChild writes clobber root_id[256..384) before stageS1b reads
+    #     them, so children of instances >= 256 are credited to a child
+    #     count (0..64) instead of their root move. Records whose only
+    #     surviving lineage passed through instance >= 256 then report
+    #     every root at depth 0 (status=1): w192 run records 54/101/177
+    #     (3 non-ok/180, bench 9 non-ok/540) in q-attax-0122's pregate.
+    #     At width 96 totalInst <= 192 < 256, so the collision never fired.
+    #     Move the sNChild array to REPSGEN + 512 (root_id [0..384),
+    #     sNChild [512..896); the REPSGEN region is 8192 words).
+    n_occ = s.count("REPSGEN + 256u")
+    if n_occ != 7:
+        sys.exit(f"ERROR [repsgen_nchild_offset]: expected 7 occurrences, found {n_occ}")
+    s = s.replace("REPSGEN + 256u", "REPSGEN + 512u")
 
     out = s.encode("utf-8")
     open(DST, "wb").write(out)
