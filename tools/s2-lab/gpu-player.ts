@@ -694,7 +694,9 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights;
     problems.push("garbage scenarios are set — the GPU engine takes the referee's due rows only");
   }
   if (width !== 96 && width !== 192)
-    problems.push(`beam width is ${width} — the GPU engine implements only the registered widths 96/192`);
+    problems.push(
+      `beam width is ${width} — the GPU engine implements only the registered widths 96/192`,
+    );
   if (problems.length > 0) {
     throw new Error(
       `GPU engine implements exactly config O and nothing else; this lab ` +
