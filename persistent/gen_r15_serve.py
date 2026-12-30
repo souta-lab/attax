@@ -79,6 +79,73 @@ def main() -> None:
 #define MAXPLY  15u"""
     s = replace_once(s, old_defs, new_defs, "defs")
 
+    # 1b. PCU v2 + ctrl layout v2 + balanced-partition gbar
+    # (G-EQ-GI-1 R0, qp-attax0312-0620/RESULT.md sec.1.2/1.3):
+    # gsize is no longer sent (host writes 0; a nonzero value fails the
+    # layout_version check in main). Group assignment is the balanced
+    # partition grp = (wg * ngrp) / G with per-group expected arrivals
+    # derived in-shader; ctrl v2 reserves 16..49 (NGMAX=32).
+    s = replace_once(
+        s,
+        "layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin; } pcu;",
+        "layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin; uint ngrp; uint layout_version; } pcu;\n"
+        "// ---- ctrl layout v2 (G-EQ-GI-1 R0) ----\n"
+        "// group arrival counters 16..16+NGMAX-1, total counter 16+NGMAX (=48),\n"
+        "// release flag 16+NGMAX+1 (=49). v1 cells 28 (total) / 64 (flag) unused.\n"
+        "// timeout flag stays at 128. NGMAX is a compile-time constant.\n"
+        "#define CTRL_NGMAX 32u\n"
+        "#define CTRL_GRP_BASE 16u\n"
+        "#define CTRL_TOTAL (CTRL_GRP_BASE + CTRL_NGMAX)\n"
+        "#define CTRL_FLAG (CTRL_TOTAL + 1u)\n"
+        "#define CTRL_LAYOUT_VERSION 2u",
+        "pcu_v2",
+    )
+    s = replace_once(
+        s,
+        "uint g_nwg, g_gsize, g_flags, g_spin;",
+        "uint g_nwg, g_gsize, g_flags, g_spin, g_ngrp, g_layout_version;",
+        "globals_v2",
+    )
+    old_gbar = """bool gbar(uint k) {
+  memoryBarrierBuffer(); barrier();
+  if (gl_LocalInvocationIndex == 0u) {
+    bool skipArrive = (g_flags & 1u) != 0u && k == 1u && gl_WorkGroupID.x == 0u;
+    if (!skipArrive) {
+      uint grp = gl_WorkGroupID.x / g_gsize;
+      uint v = atomicAdd(ctrl.u[16u + grp], 1u);
+      if ((v + 1u) % g_gsize == 0u) {
+        uint rv = atomicAdd(ctrl.u[28u], 1u);
+        if ((rv + 1u) % 12u == 0u) atomicAdd(ctrl.u[64u], 1u);
+      }
+    }
+    uint s = 0u;
+    while (ctrl.u[64u] <= k) {"""
+    new_gbar = """bool gbar(uint k) {
+  memoryBarrierBuffer(); barrier();
+  if (gl_LocalInvocationIndex == 0u) {
+    bool skipArrive = (g_flags & 1u) != 0u && k == 1u && gl_WorkGroupID.x == 0u;
+    if (!skipArrive) {
+      // Balanced partition (sec.1.2): group g owns WG interval
+      // [ floor(g*G/ngrp), floor((g+1)*G/ngrp) ); sizes differ by at most 1
+      // for any G and ngrp. No divisibility assumption anywhere.
+      uint wg = gl_WorkGroupID.x;
+      // grp via the interval inverse ((wg+1)*ngrp-1)/G: sec.1.2's literal
+      // (wg*ngrp)/G contradicts its own interval/expected definitions and
+      // deadlocks at G=64 (group 2: expected 6, actual arrivals 5).
+      // This form reproduces the sec.1.2 intervals exactly (verified for
+      // all G<=256, ngrp<=32; see qp-attax0314-0625/RESULT.md).
+      uint grp = ((wg + 1u) * g_ngrp - 1u) / g_nwg;
+      uint expected = ((grp + 1u) * g_nwg) / g_ngrp - (grp * g_nwg) / g_ngrp;
+      uint v = atomicAdd(ctrl.u[CTRL_GRP_BASE + grp], 1u);
+      if ((v + 1u) == expected) {
+        uint rv = atomicAdd(ctrl.u[CTRL_TOTAL], 1u);
+        if ((rv + 1u) == g_ngrp) atomicAdd(ctrl.u[CTRL_FLAG], 1u);
+      }
+    }
+    uint s = 0u;
+    while (ctrl.u[CTRL_FLAG] <= k) {"""
+    s = replace_once(s, old_gbar, new_gbar, "gbar_v2")
+
     # 2. Replace rowAt_g / occ_p_g / collides_p_g / classify_spin_g with PSTATE column-mask versions
     old_spin_helpers = """uint rowAt_g(uint ib, int row) {
     return (inst.w[ib + 7u + uint(row >> 1)] >> ((row & 1) * 16)) & 0xFFFFu;
@@ -994,6 +1061,19 @@ void main() {
   g_gsize = pcu.gsize;
   g_flags = pcu.flags;
   g_spin = pcu.spin;
+  g_ngrp = pcu.ngrp;
+  g_layout_version = pcu.layout_version;
+  // PCU v2 fail-closed (sec.1.2/1.3): a v1 host (gsize != 0, no version)
+  // or an out-of-range ngrp must not run under the v2 barrier. All WGs
+  // take this branch uniformly (push constants are dispatch-uniform);
+  // WG 0 raises the anomaly flags the host polls (ctrl[1] / ctrl[128]).
+  if (g_layout_version != CTRL_LAYOUT_VERSION || g_gsize != 0u ||
+      g_ngrp < 1u || g_ngrp > CTRL_NGMAX || g_ngrp > g_nwg) {
+    if (gl_LocalInvocationIndex == 0u && gl_WorkGroupID.x == 0u) {
+      atomicOr(ctrl.u[128u], 1u); atomicOr(ctrl.u[1u], 1u);
+    }
+    return;
+  }
   uint wg = gl_WorkGroupID.x;
   uint lane = gl_LocalInvocationIndex;
   uint nPlies = MAXPLY;

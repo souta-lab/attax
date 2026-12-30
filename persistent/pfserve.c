@@ -8,7 +8,7 @@
 //
 // Env:
 //   ATTAX_GPU_PROFILE=s2|guideline  (default s2; guideline sets flags |= 2)
-//   ATTAX_GPU_G=<multiples of 12>   (default 96)
+//   ATTAX_GPU_G=<accepted width>    (default 96; set {48, 64, 96, 192})
 //   ATTAX_GPU=<device substring>    (default "RX 6400")
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -73,16 +73,16 @@ static VkCommandBuffer cb;
 /* gamma pregate P0 form A (disp-attax0310-0524/RESULT.md sec.2.5):
  * one pre-recorded command buffer per accepted width, all sharing the
  * single pipeline/descriptor set; a run selects its width's CB. */
-static const uint32_t WIDTHS[3] = { 48, 96, 192 };
-static VkCommandBuffer cbs[3];
+static const uint32_t WIDTHS[4] = { 48, 64, 96, 192 };
+static VkCommandBuffer cbs[4];
 static int width_index(uint32_t G) {
-    for (int i = 0; i < 3; i++) if (WIDTHS[i] == G) return i;
+    for (int i = 0; i < 4; i++) if (WIDTHS[i] == G) return i;
     return -1;
 }
 static void require_width(uint32_t G, const char *where) {
     if (width_index(G) < 0) {
-        fprintf(stderr, "pfserve: width %u rejected at %s -- accepted widths are exactly {48, 96, 192} "
-                        "(64 excluded by the G/12 grid barrier, 128 not a multiple of 12)\n", G, where);
+        fprintf(stderr, "pfserve: width %u rejected at %s -- accepted widths are exactly {48, 64, 96, 192} "
+                        "(128 stays rejected; acceptance set unchanged in size elsewhere)\n", G, where);
         exit(1);
     }
 }
@@ -161,7 +161,7 @@ static void vk_setup(const char *want) {
     vkGetDeviceQueue(dev, qfi, 0, &queue);
     VkCommandPoolCreateInfo cpci = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, qfi };
     CK(vkCreateCommandPool(dev, &cpci, NULL, &pool));
-    VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 3 };
+    VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 4 };
     CK(vkAllocateCommandBuffers(dev, &cai, cbs));
     cb = cbs[1]; /* width 96 slot, kept for any single-CB path */
     VkQueryPoolCreateInfo qpi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2, 0 };
@@ -195,7 +195,7 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
     }
     VkDescriptorSetLayoutCreateInfo lci = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 19, bd };
     VkDescriptorSetLayout dsl; CK(vkCreateDescriptorSetLayout(dev, &lci, NULL, &dsl));
-    VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
+    VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 24 }; /* PCU v2: 6 words */
     VkPipelineLayoutCreateInfo plci = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &dsl, 1, &pcr };
     CK(vkCreatePipelineLayout(dev, &plci, NULL, &lay));
     VkDescriptorPoolSize dps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 19 };
@@ -246,7 +246,7 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
     (void)G;
     uint32_t flags = g_profile_guideline ? 2u : 0u;
     VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
-    for (int wi = 0; wi < 3; wi++) {
+    for (int wi = 0; wi < 4; wi++) {
         uint32_t w = WIDTHS[wi];
         VkCommandBuffer wcb = cbs[wi];
         VkCommandBufferBeginInfo bgi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
@@ -256,8 +256,10 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
         vkCmdResetQueryPool(wcb, qpool, 0, 2);
         vkCmdBindPipeline(wcb, VK_PIPELINE_BIND_POINT_COMPUTE, kpipe);
         vkCmdBindDescriptorSets(wcb, VK_PIPELINE_BIND_POINT_COMPUTE, lay, 0, 1, &dset, 0, NULL);
-        uint32_t pcw[4] = { w, w / 12, flags, 200000 };
-        vkCmdPushConstants(wcb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pcw);
+        /* PCU v2 (G-EQ-GI-1 R0): { nwg, gsize=0 (not sent), flags, spin,
+         * ngrp=12 (default, sec.1.2), layout_version=2 }. */
+        uint32_t pcw[6] = { w, 0, flags, 200000, 12, 2 };
+        vkCmdPushConstants(wcb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 24, pcw);
         vkCmdWriteTimestamp(wcb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qpool, 0);
         vkCmdDispatch(wcb, w, 1, 1);
         vkCmdWriteTimestamp(wcb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qpool, 1);
