@@ -70,6 +70,22 @@ static VkPhysicalDeviceMemoryProperties mp;
 static VkQueryPool qpool;
 static double tsp_ns;
 static VkCommandBuffer cb;
+/* gamma pregate P0 form A (disp-attax0310-0524/RESULT.md sec.2.5):
+ * one pre-recorded command buffer per accepted width, all sharing the
+ * single pipeline/descriptor set; a run selects its width's CB. */
+static const uint32_t WIDTHS[3] = { 48, 96, 192 };
+static VkCommandBuffer cbs[3];
+static int width_index(uint32_t G) {
+    for (int i = 0; i < 3; i++) if (WIDTHS[i] == G) return i;
+    return -1;
+}
+static void require_width(uint32_t G, const char *where) {
+    if (width_index(G) < 0) {
+        fprintf(stderr, "pfserve: width %u rejected at %s -- accepted widths are exactly {48, 96, 192} "
+                        "(64 excluded by the G/12 grid barrier, 128 not a multiple of 12)\n", G, where);
+        exit(1);
+    }
+}
 static VkFence g_fence;
 static VkPipeline kpipe;
 static VkPipelineLayout lay;
@@ -145,8 +161,9 @@ static void vk_setup(const char *want) {
     vkGetDeviceQueue(dev, qfi, 0, &queue);
     VkCommandPoolCreateInfo cpci = { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, qfi };
     CK(vkCreateCommandPool(dev, &cpci, NULL, &pool));
-    VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
-    CK(vkAllocateCommandBuffers(dev, &cai, &cb));
+    VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 3 };
+    CK(vkAllocateCommandBuffers(dev, &cai, cbs));
+    cb = cbs[1]; /* width 96 slot, kept for any single-CB path */
     VkQueryPoolCreateInfo qpi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2, 0 };
     CK(vkCreateQueryPool(dev, &qpi, NULL, &qpool));
     VkFenceCreateInfo fci = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, 0 };
@@ -223,22 +240,29 @@ static void buffers_and_pipe_setup(const char *spvp, const char *tables_path, ui
     CK(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, NULL, &kpipe));
     free(spv);
 
-    // Pre-record the reusable command buffer once!
+    // Pre-record the reusable command buffers once (form A: one per
+    // accepted width; the G argument is validated by the caller and
+    // all three are recorded regardless of the serve default).
+    (void)G;
     uint32_t flags = g_profile_guideline ? 2u : 0u;
-    VkCommandBufferBeginInfo bgi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
-    CK(vkBeginCommandBuffer(cb, &bgi));
-    vkCmdFillBuffer(cb, bctrl.buf, 0, 8192 * 4, 0);
     VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    vkCmdResetQueryPool(cb, qpool, 0, 2);
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, kpipe);
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, lay, 0, 1, &dset, 0, NULL);
-    uint32_t pcw[4] = { G, G / 12, flags, 200000 };
-    vkCmdPushConstants(cb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pcw);
-    vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qpool, 0);
-    vkCmdDispatch(cb, G, 1, 1);
-    vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qpool, 1);
-    CK(vkEndCommandBuffer(cb));
+    for (int wi = 0; wi < 3; wi++) {
+        uint32_t w = WIDTHS[wi];
+        VkCommandBuffer wcb = cbs[wi];
+        VkCommandBufferBeginInfo bgi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, 0, NULL };
+        CK(vkBeginCommandBuffer(wcb, &bgi));
+        vkCmdFillBuffer(wcb, bctrl.buf, 0, 8192 * 4, 0);
+        vkCmdPipelineBarrier(wcb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+        vkCmdResetQueryPool(wcb, qpool, 0, 2);
+        vkCmdBindPipeline(wcb, VK_PIPELINE_BIND_POINT_COMPUTE, kpipe);
+        vkCmdBindDescriptorSets(wcb, VK_PIPELINE_BIND_POINT_COMPUTE, lay, 0, 1, &dset, 0, NULL);
+        uint32_t pcw[4] = { w, w / 12, flags, 200000 };
+        vkCmdPushConstants(wcb, lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, pcw);
+        vkCmdWriteTimestamp(wcb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qpool, 0);
+        vkCmdDispatch(wcb, w, 1, 1);
+        vkCmdWriteTimestamp(wcb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qpool, 1);
+        CK(vkEndCommandBuffer(wcb));
+    }
 }
 
 typedef struct { uint8_t *buf; size_t len, cap; } Out;
@@ -267,14 +291,15 @@ static double vord32_to_f64(uint32_t vord32) {
     return (double)f;
 }
 
-static int run_decision_r15(const uint32_t *dec, Out *out, double *wall_ms, double *gpu_ms) {
+static int run_decision_r15(const uint32_t *dec, Out *out, double *wall_ms, double *gpu_ms, uint32_t width) {
     double t_start = now_s();
     memcpy(buni.ptr, dec, DEC_WORDS * 4);
     uint32_t *ctrl = (uint32_t *)bctrl.ptr;
     ctrl[0] = 0; ctrl[1] = 0;
 
     CK(vkResetFences(dev, 1, &g_fence));
-    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &cb, 0, NULL };
+    VkCommandBuffer use_cb = cbs[width_index(width)];
+    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &use_cb, 0, NULL };
     CK(vkQueueSubmit(queue, 1, &si, g_fence));
 
     int fault = 0;
@@ -423,7 +448,7 @@ int main(int argc, char **argv) {
     const char *mode = argv[1];
     uint32_t G = 96u;
     const char *ge = getenv("ATTAX_GPU_G");
-    if (ge && atoi(ge) > 0) G = (uint32_t)atoi(ge);
+    if (ge && atoi(ge) > 0) { G = (uint32_t)atoi(ge); require_width(G, "ATTAX_GPU_G"); }
 
     if (!strcmp(mode, "serve")) {
         const char *spvp = argv[2];
@@ -437,21 +462,32 @@ int main(int argc, char **argv) {
         } else {
             if (argc >= 5) {
                 int g_arg = atoi(argv[4]);
-                if (g_arg > 0 && g_arg % 12 == 0) G = (uint32_t)g_arg;
+                if (g_arg > 0) { G = (uint32_t)g_arg; require_width(G, "serve G argument"); }
                 else want = argv[4];
             }
             if (argc >= 6) want = argv[5];
         }
         vk_setup(want);
         buffers_and_pipe_setup(spvp, tabp, G);
+        const char *gw = getenv("ATTAX_GAMMA_WIRE");
+        int gamma_wire = (gw && !strcmp(gw, "1"));
         static uint32_t dec[DEC_WORDS];
         for (;;) {
+            uint32_t width = G;
+            if (gamma_wire) {
+                uint32_t wword = 0;
+                size_t wg = fread(&wword, 4, 1, stdin);
+                if (wg == 0) return 0;
+                if (wg != 1) { fprintf(stderr, "pfserve: truncated gamma width word\n"); return 1; }
+                require_width(wword, "gamma wire width");
+                width = wword;
+            }
             size_t got = fread(dec, 4, DEC_WORDS, stdin);
             if (got == 0) return 0;
             if (got != DEC_WORDS) { fprintf(stderr, "pfserve: truncated decision record\n"); return 1; }
             Out out = { 0 };
             double wall, gpu;
-            int st = run_decision_r15(dec, &out, &wall, &gpu);
+            int st = run_decision_r15(dec, &out, &wall, &gpu, width);
             uint32_t hdr[2] = { (uint32_t)st, (uint32_t)out.len };
             fwrite(hdr, 4, 2, stdout);
             if (out.len) fwrite(out.buf, 1, out.len, stdout);
@@ -464,6 +500,7 @@ int main(int argc, char **argv) {
         const char *spvp = argv[2], *tabp = argv[3], *decp = argv[4];
         int reps = (argc >= 6) ? atoi(argv[5]) : 3;
         if (argc >= 7) G = (uint32_t)atoi(argv[6]);
+        require_width(G, "bench G argument");
         vk_setup("RX 6400");
         buffers_and_pipe_setup(spvp, tabp, G);
         uint32_t n = 0;
@@ -473,12 +510,12 @@ int main(int argc, char **argv) {
         int bad = 0;
         for (uint32_t i = 0; i < (n < 20 ? n : 20); i++) {
             double w, g;
-            run_decision_r15(decs + (size_t)i * DEC_WORDS, NULL, &w, &g);
+            run_decision_r15(decs + (size_t)i * DEC_WORDS, NULL, &w, &g, G);
         }
         for (int r = 0; r < reps; r++) {
             for (uint32_t i = 0; i < n; i++) {
                 double w, g;
-                int st = run_decision_r15(decs + (size_t)i * DEC_WORDS, NULL, &w, &g);
+                int st = run_decision_r15(decs + (size_t)i * DEC_WORDS, NULL, &w, &g, G);
                 if (st != 0) bad++;
                 walls[(size_t)r * n + i] = w;
                 gpus[(size_t)r * n + i] = g;
@@ -511,6 +548,7 @@ int main(int argc, char **argv) {
         if (argc >= 7 && atoi(argv[6]) > 0) maxd = (uint32_t)atoi(argv[6]);
         if (maxd > n) maxd = n;
         if (argc >= 8) G = (uint32_t)atoi(argv[7]);
+        require_width(G, "run G argument");
         vk_setup("RX 6400");
         buffers_and_pipe_setup(spvp, tabp, G);
         Out out = { 0 };
@@ -520,7 +558,7 @@ int main(int argc, char **argv) {
         double sum_w = 0, sum_g = 0;
         for (uint32_t i = 0; i < maxd; i++) {
             double w, g;
-            int st = run_decision_r15(decs + (size_t)i * DEC_WORDS, &out, &w, &g);
+            int st = run_decision_r15(decs + (size_t)i * DEC_WORDS, &out, &w, &g, G);
             if (st != 0) bad++;
             sum_w += w; sum_g += g;
         }

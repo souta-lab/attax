@@ -215,11 +215,24 @@ describe("persistent gpu decider: config-O refusal parity", () => {
   test("divergences are listed: width and solvency", async () => {
     clearEnv();
     process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
-    await expect(createPersistentGpuAttaxDecider(tempProfile({ width: 48 }))).rejects.toThrow(
-      "beam width is 48",
+    // γ P0: 128 stays rejected (and 64 excluded) on the persistent form.
+    await expect(createPersistentGpuAttaxDecider(tempProfile({ width: 128 }))).rejects.toThrow(
+      "beam width is 128",
+    );
+    await expect(createPersistentGpuAttaxDecider(tempProfile({ width: 64 }))).rejects.toThrow(
+      "beam width is 64",
     );
     process.env.ATTAX_S2_SOLVENCY = "1";
     await expect(createPersistentGpuAttaxDecider()).rejects.toThrow("solvency is ON");
+  });
+
+  test("γ P0 widths 48 and 192 resolve on the persistent form", async () => {
+    clearEnv();
+    process.env.ATTAX_S2_STOCK_POTENTIAL = "1";
+    for (const width of [48, 192]) {
+      const decider = await createPersistentGpuAttaxDecider(tempProfile({ width }));
+      decider.close();
+    }
   });
 
   test("config O constructs; sync decide is refused as async-only", async () => {

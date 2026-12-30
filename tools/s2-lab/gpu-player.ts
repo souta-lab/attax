@@ -54,6 +54,13 @@ import {
   resultForCompactBlock,
   resultForRootStep,
 } from "./gpu-codec.js";
+import {
+  ACCEPTED_WIDTHS,
+  type AcceptedWidth,
+  GammaSidecarRecorder,
+  isAcceptedWidth,
+  selectGammaWidth,
+} from "./gamma-width.js";
 import type { DeciderOptions, SearchResult } from "./search-types.js";
 import { DEFAULT_SOLVENCY_PARAMS, type SolvencyParams } from "./solvency.js";
 import type { SearchInput } from "./state.js";
@@ -211,17 +218,25 @@ function basicServeSpec(runner: string, tables: string): ServeSpec {
   return { form: "basic", runner, args, env: SERVE_ENV, tables };
 }
 
-function persistentServeSpec(runner: string, tables: string): ServeSpec {
+function persistentServeSpec(
+  runner: string,
+  tables: string,
+  width: AcceptedWidth = 96,
+  gammaWire = false,
+): ServeSpec {
   // Host usage: pfserve serve <pfl_r15_serve.spv> <tables.bin> [G] [device]
-  // G stays at the host's default 96 — config O's fixed beam width.
-  const args = ["serve", persistentShaderPath(), tables];
+  // G is the serve process's default width; after the γ P0 extension it
+  // must be one of {48, 96, 192} (gamma-width.ts). With gammaWire the
+  // host pre-records one command buffer per accepted width (form A)
+  // and each request carries a 1-word width prefix selecting its CB.
+  const args = ["serve", persistentShaderPath(), tables, String(width)];
   const device = process.env.ATTAX_GPU_DEVICE;
   if (device) args.push(device);
   return {
     form: "persistent",
     runner,
     args,
-    env: PERSISTENT_ENV,
+    env: gammaWire ? { ...PERSISTENT_ENV, ATTAX_GAMMA_WIRE: "1" } : PERSISTENT_ENV,
     tables,
     expectStderr: /profile: s2 \(persistent r15\)/,
   };
@@ -350,17 +365,31 @@ class GpuServer {
     }
   }
 
-  /** Send one 432-byte decision record; resolves with the raw result block. */
-  request(record: Uint8Array): Promise<Uint8Array> {
+  /**
+   * Send one 432-byte decision record; resolves with the raw result
+   * block. `widthPrefix` is the γ wire form (ATTAX_GAMMA_WIRE hosts
+   * only): a single uint32 width word precedes the record and selects
+   * the host's pre-recorded command buffer for that width (form A).
+   */
+  request(record: Uint8Array, widthPrefix?: AcceptedWidth): Promise<Uint8Array> {
     const run = async (): Promise<Uint8Array> => {
       if (this.failure) throw this.failure;
       await this.start();
       if (this.failure) throw this.failure;
       const proc = this.proc;
       if (!proc) throw new Error("GPU engine process is not running");
+      const payload =
+        widthPrefix === undefined
+          ? record
+          : (() => {
+              const buf = Buffer.alloc(4 + record.length);
+              buf.writeUInt32LE(widthPrefix, 0);
+              buf.set(record, 4);
+              return buf;
+            })();
       return new Promise<Uint8Array>((resolve, reject) => {
         this.waiters.push({ resolve, reject });
-        proc.stdin.write(record, (err) => {
+        proc.stdin.write(payload, (err) => {
           if (err) reject(new Error(`GPU engine stdin write failed: ${err.message}`));
         });
       });
@@ -403,13 +432,27 @@ function getServer(): GpuServer {
   return sharedServer;
 }
 
-let sharedPersistentServer: GpuServer | null = null;
-function getPersistentServer(): GpuServer {
-  if (!sharedPersistentServer) {
+const sharedPersistentServers = new Map<AcceptedWidth, GpuServer>();
+function getPersistentServer(width: AcceptedWidth = 96): GpuServer {
+  let server = sharedPersistentServers.get(width);
+  if (!server) {
     const { runner, tables } = verifyPersistentAssets();
-    sharedPersistentServer = new GpuServer(persistentServeSpec(runner, tables));
+    server = new GpuServer(persistentServeSpec(runner, tables, width));
+    sharedPersistentServers.set(width, server);
   }
-  return sharedPersistentServer;
+  return server;
+}
+
+/** γ serve processes, keyed by default width: one per accepted width. */
+const gammaPersistentServers = new Map<AcceptedWidth, GpuServer>();
+function getGammaPersistentServer(defaultWidth: AcceptedWidth): GpuServer {
+  let server = gammaPersistentServers.get(defaultWidth);
+  if (!server) {
+    const { runner, tables } = verifyPersistentAssets();
+    server = new GpuServer(persistentServeSpec(runner, tables, defaultWidth, true));
+    gammaPersistentServers.set(defaultWidth, server);
+  }
+  return server;
 }
 
 /**
@@ -434,8 +477,10 @@ export async function gpuPersistentEngineInfo(): Promise<GpuEngineInfo> {
 }
 
 export function closePersistentGpuEngine(): void {
-  sharedPersistentServer?.close();
-  sharedPersistentServer = null;
+  for (const server of sharedPersistentServers.values()) server.close();
+  sharedPersistentServers.clear();
+  for (const server of gammaPersistentServers.values()) server.close();
+  gammaPersistentServers.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -618,7 +663,10 @@ export interface GpuDecider {
  * form implements anything else. The refusal text is shared verbatim:
  * a configuration the basic form refuses is refused here too, in full.
  */
-async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights }> {
+async function resolveConfigO(
+  profilePath?: string,
+  form: "basic" | "persistent" = "basic",
+): Promise<{ weights: Weights; width: number }> {
   const profile = await loadProfile(profilePath);
   const weights = profile.weights;
   const mechanisms = profile.mechanisms;
@@ -684,7 +732,19 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights 
   if (garbageScenarios !== undefined) {
     problems.push("garbage scenarios are set — the GPU engine takes the referee's due rows only");
   }
-  if (width !== 96) problems.push(`beam width is ${width} — the GPU engine is fixed at 96`);
+  if (form === "persistent") {
+    // γ pregate P0 (disp-attax0310-0524/RESULT.md §4-1): the persistent
+    // host accepts exactly {48, 96, 192}. 64 stays excluded (G/12 grid
+    // barrier) and 128 stays rejected (not a multiple of 12).
+    if (!isAcceptedWidth(width)) {
+      problems.push(
+        `beam width is ${width} — the persistent host accepts exactly ` +
+          `{${ACCEPTED_WIDTHS.join(", ")}} after the γ P0 extension`,
+      );
+    }
+  } else if (width !== 96) {
+    problems.push(`beam width is ${width} — the GPU engine is fixed at 96`);
+  }
   if (problems.length > 0) {
     throw new Error(
       `GPU engine implements exactly config O and nothing else; this lab ` +
@@ -694,7 +754,7 @@ async function resolveConfigO(profilePath?: string): Promise<{ weights: Weights 
         `approximate it.`,
     );
   }
-  return { weights };
+  return { weights, width };
 }
 
 /**
@@ -765,10 +825,46 @@ export async function createDefaultGpuDecider(): Promise<GpuDecider> {
  * gpu-codec.ts. The verification contract is selection agreement with
  * the basic form, not full-record identity.
  */
-export async function createPersistentGpuAttaxDecider(profilePath?: string): Promise<GpuDecider> {
+/**
+ * γ wiring options for the persistent decider (pregate P0;
+ * disp-attax0310-0524/RESULT.md §2). When `gamma` is present, each
+ * decision is band-classified from the record's pending word and the
+ * lockIndex supplied by the lab driver (the only side that knows it),
+ * the γ width is sent as the serve wire prefix selecting the host's
+ * pre-recorded per-width command buffer (form A), and the sidecar
+ * records the width variable actually sent. `sidecarEnabled=false`
+ * is the bench form: no sidecar I/O rides on measured wall time.
+ */
+export interface GammaDeciderOptions {
+  gamma: {
+    runId: string;
+    sidecarPath: string;
+    sidecarEnabled: boolean;
+    live: boolean;
+    /** lockIndex at this decision (bot.stats.turns on the driver side). */
+    getLocks: () => number | null;
+    /** Corpus record number in replay runs; null in live matches. */
+    getRecord?: () => number | null;
+  };
+}
+
+export async function createPersistentGpuAttaxDecider(
+  profilePath?: string,
+  gammaOpts?: GammaDeciderOptions,
+): Promise<GpuDecider> {
   // Validation only: the compact result builder needs no weights (the
   // block carries no feature breakdown to weight).
-  await resolveConfigO(profilePath);
+  const { width } = await resolveConfigO(profilePath, "persistent");
+  const fixedWidth = width as AcceptedWidth;
+  const recorder = gammaOpts
+    ? new GammaSidecarRecorder({
+        path: gammaOpts.gamma.sidecarPath,
+        runId: gammaOpts.gamma.runId,
+        mode: "gamma",
+        enabled: gammaOpts.gamma.sidecarEnabled,
+        live: gammaOpts.gamma.live,
+      })
+    : null;
 
   const decideAsync = async (
     input: SearchInput,
@@ -782,7 +878,28 @@ export async function createPersistentGpuAttaxDecider(profilePath?: string): Pro
       );
     }
     const record = encodeDecisionRecordBytes(input);
-    const block = await getPersistentServer().request(record);
+    let block: Uint8Array;
+    if (recorder && gammaOpts) {
+      // pending is decision-record word 102 (codec layout; the same
+      // word classify_gamma.py reads from decisions.bin).
+      const pending = new DataView(
+        record.buffer,
+        record.byteOffset,
+        record.byteLength,
+      ).getInt32(102 * 4, true);
+      const locks = gammaOpts.gamma.getLocks();
+      const { width: gammaWidth } = selectGammaWidth(pending, locks);
+      block = await getGammaPersistentServer(fixedWidth).request(record, gammaWidth);
+      // applied_width is the variable just handed to the host request.
+      recorder.record({
+        pending,
+        locks,
+        record: gammaOpts.gamma.getRecord?.() ?? null,
+        appliedWidth: gammaWidth,
+      });
+    } else {
+      block = await getPersistentServer(fixedWidth).request(record);
+    }
     const parsed: ParsedBlock = parseServeBlock(block);
     gpuTimingSamples.push(parsed.wallMs);
     if (parsed.status === 1 || !parsed.best) return null;
