@@ -178,9 +178,14 @@ bool gbar(uint k) {
       uint grp = ((wg + 1u) * g_ngrp - 1u) / g_nwg;
       uint expected = ((grp + 1u) * g_nwg) / g_ngrp - (grp * g_nwg) / g_ngrp;
       uint v = atomicAdd(ctrl.u[CTRL_GRP_BASE + grp], 1u);
-      if ((v + 1u) == expected) {
+      // Arrival/total tests are modulo, not equality: ctrl counters are
+      // cumulative across all gbar rounds in a dispatch (never reset
+      // between rounds), so equality fires only in round 0 and deadlocks
+      // round 1. Modulo form (errata, disp-attax0316-0656 sec.3) matches
+      // v1's (v+1)%gsize / (rv+1)%12 parity, incl. skipArrive handling.
+      if ((v + 1u) % expected == 0u) {
         uint rv = atomicAdd(ctrl.u[CTRL_TOTAL], 1u);
-        if ((rv + 1u) == g_ngrp) atomicAdd(ctrl.u[CTRL_FLAG], 1u);
+        if ((rv + 1u) % g_ngrp == 0u) atomicAdd(ctrl.u[CTRL_FLAG], 1u);
       }
     }
     uint s = 0u;

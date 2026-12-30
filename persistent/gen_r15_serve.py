@@ -83,8 +83,8 @@ def main() -> None:
     # (G-EQ-GI-1 R0, qp-attax0312-0620/RESULT.md sec.1.2/1.3):
     # gsize is no longer sent (host writes 0; a nonzero value fails the
     # layout_version check in main). Group assignment is the balanced
-    # partition grp = (wg * ngrp) / G with per-group expected arrivals
-    # derived in-shader; ctrl v2 reserves 16..49 (NGMAX=32).
+    # partition grp = ((wg+1)*ngrp-1)/G (interval inverse) with per-group
+    # expected arrivals derived in-shader; ctrl v2 reserves 16..49 (NGMAX=32).
     s = replace_once(
         s,
         "layout(push_constant) uniform PCU { uint nwg; uint gsize; uint flags; uint spin; } pcu;",
@@ -137,9 +137,14 @@ def main() -> None:
       uint grp = ((wg + 1u) * g_ngrp - 1u) / g_nwg;
       uint expected = ((grp + 1u) * g_nwg) / g_ngrp - (grp * g_nwg) / g_ngrp;
       uint v = atomicAdd(ctrl.u[CTRL_GRP_BASE + grp], 1u);
-      if ((v + 1u) == expected) {
+      // Arrival/total tests are modulo, not equality: ctrl counters are
+      // cumulative across all gbar rounds in a dispatch (never reset
+      // between rounds), so equality fires only in round 0 and deadlocks
+      // round 1. Modulo form (errata, disp-attax0316-0656 sec.3) matches
+      // v1's (v+1)%gsize / (rv+1)%12 parity, incl. skipArrive handling.
+      if ((v + 1u) % expected == 0u) {
         uint rv = atomicAdd(ctrl.u[CTRL_TOTAL], 1u);
-        if ((rv + 1u) == g_ngrp) atomicAdd(ctrl.u[CTRL_FLAG], 1u);
+        if ((rv + 1u) % g_ngrp == 0u) atomicAdd(ctrl.u[CTRL_FLAG], 1u);
       }
     }
     uint s = 0u;
